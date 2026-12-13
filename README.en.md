@@ -1,0 +1,14 @@
+# Shiju 1.5.1
+
+A .NET 10 MAUI desktop notebook for excerpts from ChatGPT and Codex. Windows and Mac Catalyst share a single application, with native selection, shortcut and status-menu integrations.
+
+Push the source tree to the default branch with `.github/workflows/desktop.yml` at the root. Download Windows and macOS builds under **Actions → Build Shiju desktop → Artifacts**. The workflow accepts manual platform selection. Mac DMG and PKG files contain the same ad-hoc signed universal test build. They have no Developer ID signature or notarization. macOS may block opening them.
+
+- On Windows x64, exit any previous tray client and run ShijuSetup.exe, or extract the entire portable archive and run Shiju.exe. Keep the app folder alongside the launcher. Installed copies register an uninstall entry for the current user. Portable copies have a separate removal utility in the app folder. Both retain preferences and notes. The tray can reopen the app or start a clipboard capture. Select text in a supported desktop app and press Ctrl+Alt+J.
+- On macOS, build locally with `bash build-mac.sh` and the Mac Catalyst workload plus Xcode. The menu assistant uses Control+Option+J. Grant Accessibility access only to use automatic selection. Mac C# has been checked against platform reference assemblies. Native build, signing and runtime checks still require a Mac.
+- Within each vault, bound Codex excerpts from the same host, thread and turn reuse stored question and excerpt fragments. Keep the hidden `.shiju` folder. Older clients skip v2 reference notes. Upgrade all devices before editing a shared vault. Existing inline notes remain readable and can be upgraded under Storage and Sync.
+- Direct excerpts and appended context work offline. A private ChatGPT link groups excerpts without granting access to cloud history. For remote Codex, configure an SSH alias and select the source server and thread. Conversations stay with their origin unless you explicitly designate another vault. Review changes before migrating or importing one way. Both options preserve the source.
+- Choose ChatGPT OAuth, local Codex CLI or off. Plan usage can consume subscription allowance. Automatic organization is opt-in and tied to the selected account for OAuth. Failed requests do not silently switch providers. Windows uses existing user DPAPI records. Mac Catalyst uses a device-local keychain key. No login tokens go into backups or SSH vaults.
+- Run `./build.ps1` on Windows with PowerShell 7 and the .NET 10 MAUI Windows workload to publish the app archive and installer. The WPF interface is retained for historical reference only.
+
+[Chinese guide](README.md) · [Desktop](Desktop/README.md) · [Sync](docs/SYNC.zh-CN.md) · [Privacy](docs/PRIVACY.zh-CN.md) · [MIT](LICENSE) · [Third-party notices](docs/THIRD-PARTY.md) · [OpenAI plan usage](https://developers.openai.com/siwc/token-sharing-open-source)

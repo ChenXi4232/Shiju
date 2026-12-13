@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('Windows'))">net10.0-windows10.0.19041.0</TargetFrameworks>
+    <TargetFrameworks Condition="!$([MSBuild]::IsOSPlatform('Windows'))">net10.0-maccatalyst</TargetFrameworks>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>Shiju</AssemblyName>
+    <ApplicationIcon Condition="'$(TargetFramework)'=='net10.0-windows10.0.19041.0'">../src/Shiju.ico</ApplicationIcon>
+    <RootNamespace>Shiju</RootNamespace>
+    <UseMaui>true</UseMaui>
+    <SingleProject>true</SingleProject>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <ApplicationTitle>拾句</ApplicationTitle>
+    <ApplicationId>org.shiju.desktop</ApplicationId>
+    <ApplicationDisplayVersion>1.5.1</ApplicationDisplayVersion>
+    <ApplicationVersion>151</ApplicationVersion>
+    <Version>1.5.1</Version>
+    <WindowsPackageType>None</WindowsPackageType>
+    <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</SupportedOSPlatformVersion>
+    <TargetPlatformMinVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</TargetPlatformMinVersion>
+    <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst'">15.0</SupportedOSPlatformVersion>
+    <ApplicationManifest Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">Platforms\Windows\app.manifest</ApplicationManifest>
+    <RuntimeIdentifier Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows' and '$(RuntimeIdentifierOverride)' != ''">$(RuntimeIdentifierOverride)</RuntimeIdentifier>
+    <RuntimeIdentifiers Condition="'$(TargetFramework)'=='net10.0-maccatalyst' and '$(ShijuUniversal)'=='true'">maccatalyst-arm64;maccatalyst-x64</RuntimeIdentifiers>
+    <TrimMode Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst'">copy</TrimMode>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <MauiIcon Include="Resources/appicon.svg" BaseSize="128,128" Color="#116B5C"/>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.7.250909003" Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'" />
+    <PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(CheckDesktop)'=='true'">
+    <DefineConstants>$(DefineConstants);SHIJU_DESKTOP_CHECK</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(CheckDesktop)'=='true'">
+    <Compile Include="../tests/AuthorizationChecks.cs;../tests/PlanApiChecks.cs;../tests/TransferChecks.cs" Link="Checks/%(Filename)%(Extension)" />
+    <Compile Include="../packaging/Installation.cs" Link="Checks/Installation.cs" />
+    <Compile Include="../tests/DesktopChecks.cs" Link="DesktopChecks.cs" />
+  </ItemGroup>
+  <Import Project="../shared/Shared.projitems" />
+  <Import Project="Platforms/MacCatalyst/DesktopIntegration.targets" Condition="'$(TargetFramework)'=='net10.0-maccatalyst'" />
+</Project>

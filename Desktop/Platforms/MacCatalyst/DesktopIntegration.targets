@@ -1,0 +1,23 @@
+<Project>
+  <!-- A separate macOS agent can use AppKit. The Mac Catalyst executable only
+       uses the .NET Process API and inherits no Accessibility entitlement. -->
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst'">
+    <CodesignBundle Include="$(AssemblyName).app/Contents/Helpers/ShijuMenu.app" />
+  </ItemGroup>
+  <Target Name="BuildShijuMacMenu"
+          AfterTargets="_CreateAppBundle"
+          BeforeTargets="BeforeCodesign"
+          Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst' And '$(_CanOutputAppBundle)' == 'true' And '$(DesignTimeBuild)' != 'true' And '$(IsAppDistribution)' != 'true'"
+          Inputs="$(MSBuildThisFileDirectory)MenuHost.m;$(MSBuildThisFileDirectory)MenuInfo.plist;$(MSBuildThisFileFullPath)"
+          Outputs="$(AppBundleDir)/Contents/Helpers/ShijuMenu.app/Contents/MacOS/ShijuMenu;$(AppBundleDir)/Contents/Helpers/ShijuMenu.app/Contents/Info.plist">
+    <PropertyGroup>
+      <_ShijuMenu>$(AppBundleDir)/Contents/Helpers/ShijuMenu.app</_ShijuMenu>
+    </PropertyGroup>
+    <MakeDir Directories="$(_ShijuMenu)/Contents/MacOS" />
+    <Exec Command="xcrun --sdk macosx clang -fobjc-arc -fblocks -Os -arch arm64 -arch x86_64 -mmacosx-version-min=12.0 -framework Cocoa -framework Carbon -framework ApplicationServices &quot;$(MSBuildThisFileDirectory)MenuHost.m&quot; -o &quot;$(_ShijuMenu)/Contents/MacOS/ShijuMenu&quot;" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)MenuInfo.plist" DestinationFiles="$(_ShijuMenu)/Contents/Info.plist" />
+    <!-- For unsigned local development builds only. The .NET SDK signs the
+         nested bundle with the app identity whenever signing is enabled. -->
+    <Exec Condition="'$(EnableCodeSigning)' != 'true'" Command="/usr/bin/codesign --force --sign - &quot;$(_ShijuMenu)&quot;" />
+  </Target>
+</Project>

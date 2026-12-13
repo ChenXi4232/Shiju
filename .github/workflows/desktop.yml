@@ -1,0 +1,115 @@
+name: Build Shiju desktop
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Platform
+        type: choice
+        options: [all, macos, windows]
+        default: all
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shiju-desktop-${{ github.ref }}-${{ inputs.target || 'all' }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+  DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE: '1'
+
+jobs:
+  windows:
+    name: Windows x64
+    if: >-
+      (github.event_name == 'workflow_dispatch' && (inputs.target == 'all' || inputs.target == 'windows')) ||
+      (github.event_name == 'push' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) ||
+      startsWith(github.ref, 'refs/tags/v')))
+    runs-on: windows-2025
+    timeout-minutes: 40
+    env:
+      SDK: '10.0.405'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/shiju-dotnet
+        with:
+          dotnet-version: ${{ env.SDK }}
+      - name: Install the SDK's MAUI workload
+        shell: pwsh
+        run: |
+          dotnet new globaljson --sdk-version $env:SDK --roll-forward disable
+          dotnet --version
+          dotnet workload install maui-windows --skip-manifest-update
+      - name: Package Windows desktop
+        shell: pwsh
+        run: ./build.ps1
+      - name: Windows installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: dist/ShijuSetup.exe
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+      - name: Windows portable
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: dist/Shiju-Desktop-win-x64-*.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
+  macos:
+    name: macOS Universal
+    if: >-
+      (github.event_name == 'workflow_dispatch' && (inputs.target == 'all' || inputs.target == 'macos')) ||
+      (github.event_name == 'push' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) ||
+      startsWith(github.ref, 'refs/tags/v')))
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      SDK: '10.0.401'
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/shiju-dotnet
+        with:
+          dotnet-version: ${{ env.SDK }}
+      - name: Install the Mac Catalyst workload for Xcode 26.6
+        shell: bash
+        run: |
+          xcodebuild -version
+          dotnet new globaljson --sdk-version "$SDK" --roll-forward disable
+          dotnet --version
+          dotnet workload install maui-maccatalyst --version "$SDK"
+      - name: Build and verify the universal app, menu helper and test packages
+        shell: bash
+        run: bash ci/package-macos.sh
+      - name: Mac installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: dist/Shiju-macOS-universal-*.pkg
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+      - name: Mac disk image
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: dist/Shiju-macOS-universal-*.dmg
+          archive: false
+          if-no-files-found: error
+          retention-days: 14

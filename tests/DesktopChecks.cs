@@ -1,0 +1,251 @@
+#if SHIJU_DESKTOP_CHECK
+namespace Shiju;
+
+// Compiled only with CheckDesktop=true. No user settings, network, clipboard, account or model access.
+internal sealed partial class NotebookPage
+{
+#if WINDOWS
+    [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="PostMessageW")]
+    static extern bool PostTestMessage(nint window,uint message,nuint wParam,nint lParam);
+    async Task<string> PlatformCheck()
+    {
+        var native=(Microsoft.UI.Xaml.Window)Window!.Handler!.PlatformView!;
+        var hwnd=WinRT.Interop.WindowNative.GetWindowHandle(native);
+        var seen=new List<DesktopCommand>();
+        using var shell=new DesktopIntegration(Window!,c=>seen.Add(c));
+        if(!shell.Register("Ctrl+Alt+Shift+Q")||shell.Register("Shift+A"))throw new Exception("registration "+shell.Hint);
+        // Send only to our own test window. No system-wide keystrokes or clipboard access.
+        PostTestMessage(hwnd,0x0312,0x43D1,0);
+        for(int i=0;i<30&&!seen.Contains(DesktopCommand.Capture);i++)await Task.Delay(30);
+        if(!seen.Contains(DesktopCommand.Capture))throw new Exception("hotkey dispatch");
+        if(shell.TrayAvailable)
+        {
+            shell.Hide();
+            if(native.AppWindow.IsVisible)throw new Exception("hide");
+            PostTestMessage(hwnd,0x8000+0x21D,0,0x400);
+            PostTestMessage(hwnd,0x8000+0x21D,0,0x0202);
+            for(int i=0;i<30&&!seen.Contains(DesktopCommand.Show);i++)await Task.Delay(30);
+            if(!seen.Contains(DesktopCommand.Show))throw new Exception("tray dispatch");
+            shell.Show();
+            if(!native.AppWindow.IsVisible)throw new Exception("restore");
+        }
+        return "hotkey registration, WM_HOTKEY, tray="+shell.TrayAvailable;
+    }
+#endif
+    static void CheckInstaller(string dir)
+    {
+        using var archive=new MemoryStream();
+        using(var zip=new System.IO.Compression.ZipArchive(archive,System.IO.Compression.ZipArchiveMode.Create,true))
+            foreach(var name in new[]{"Shiju.exe","Shiju.dll","lib/local.dat","app/Shiju.exe","app/移除便携版.exe"})
+            {
+                using var writer=new StreamWriter(zip.CreateEntry(name).Open());
+                writer.Write("1.5-sample");
+            }
+        string root=Path.Combine(dir,"test-install");
+        void Update(){archive.Position=0;ShijuSetup.Installation.Update(root,archive);}
+        void Ensure(string file,string value)
+        {
+            if(File.ReadAllText(Path.Combine(root,file))!=value)throw new Exception("failed to preserve "+file);
+        }
+        Directory.CreateDirectory(root);
+        File.WriteAllText(Path.Combine(root,"Shiju.exe"),"1.4");
+        File.WriteAllText(Path.Combine(root,"personal.md"),"personal");
+        File.WriteAllText(Path.Combine(root,".shiju-install.json"),"""{"Files":["Shiju.exe"],"Directories":[],"Shortcuts":[]}""");
+        File.WriteAllText(Path.Combine(root,"Shiju.dll"),"unowned");
+        try{Update();throw new Exception("unowned file overwritten");}catch(IOException){}
+        Ensure("Shiju.exe","1.4");Ensure("Shiju.dll","unowned");
+        File.Delete(Path.Combine(root,"Shiju.dll"));
+        Update();
+        Ensure("Shiju.exe","1.5-sample");Ensure("lib/local.dat","1.5-sample");Ensure("personal.md","personal");
+        using(var held=new FileStream(Path.Combine(root,"Shiju.dll"),FileMode.Open,FileAccess.Read,FileShare.None))
+            try{Update();throw new Exception("locked upgrade");}catch(IOException){}
+        Ensure("Shiju.exe","1.5-sample");Ensure("personal.md","personal");
+        var setup=Path.Combine(dir,"mock-setup.bin");
+        var link=Path.Combine(dir,"mock-uninstall.lnk");
+        File.WriteAllText(setup,"standalone");
+        bool Link(string name,string target){File.WriteAllText(name,target);return true;}
+        void Configure(bool updating,Action commit)
+        {
+            archive.Position=0;
+            ShijuSetup.Installation.Configure(root,archive,updating,setup,[],link,Link,commit);
+        }
+        void Reject()=>throw new IOException("mock registration failure");
+        try{Configure(true,Reject);throw new Exception("registration accepted");}catch(IOException e) when(e.Message.StartsWith("mock")){}
+        if(File.Exists(link)||File.Exists(Path.Combine(root,"Uninstall.exe")))throw new Exception("rollback uninstall entry");
+        Ensure("personal.md","personal");Ensure("Shiju.exe","1.5-sample");
+        Configure(true,()=>{});
+        Ensure("Uninstall.exe","standalone");
+        if(File.ReadAllText(link)!=Path.Combine(root,"Uninstall.exe")||File.Exists(Path.Combine(root,"app","移除便携版.exe")))
+            throw new Exception("uninstall path or portable tool");
+        try{ShijuSetup.Installation.Uninstall(root,[link],Reject);throw new Exception("unregister accepted");}
+        catch(IOException e) when(e.Message.StartsWith("mock")){}
+        Ensure("Uninstall.exe","standalone");
+        if(!File.Exists(link))throw new Exception("rollback link");
+        ShijuSetup.Installation.Uninstall(root,[link]);Ensure("personal.md","personal");
+        if(File.Exists(link)||File.Exists(Path.Combine(root,"Uninstall.exe")))throw new Exception("remove link or uninstaller");
+        root=Path.Combine(dir,"clean-install");
+        Configure(false,()=>{});Ensure("Shiju.dll","1.5-sample");
+        ShijuSetup.Installation.Uninstall(root,[link]);
+    }
+    async Task CheckOrganization()
+    {
+        var mock=new PlanApiChecks.Mock{Reply="""{"models":[{"slug":"sample","visibility":"list","supported_reasoning_efforts":["low"]}]}"""};
+        var fake=new PlanAccount{Client="test",Subject="sample",Access="synthetic-access",Scope=Authorization.Permission,Expires=DateTimeOffset.UtcNow.ToUnixTimeSeconds()+3600};
+        using var http=new System.Net.Http.HttpClient(mock);
+        PlanLogin.UseFixture(PlanAccounts.Empty().Replace(fake),http);
+        cfg.Service=Ai.Chat;cfg.AutoAccount=fake.Key;cfg.ChatAuto=true;cfg.UseThought=false;
+        await Ai.Discover(Ai.Chat);
+        RefreshService();
+        if(!cfg.Automatic||!organize.IsChecked||!Ai.Ready(Ai.Chat))throw new Exception("automatic consent");
+        const string raw="""{"title":"测试整理","insight":"启发","tags":["测试","本机","样例"],"background":"样本背景"}""";
+        mock.Reply="data: "+JsonSerializer.Serialize(new{type="response.completed",response=new{status="completed",usage=new{total_tokens=21},
+            output=new[]{new{type="message",content=new[]{new{type="output_text",text=raw}}}}}})+"\n\n";
+        async Task<Note> Capture(string phrase)
+        {
+            await FillCapture(new(phrase));idea.Text="PRIVATE_NEVER_SEND";
+            await Guard(CommitCapture);
+            for(int i=0;i<80&&IsOrganizing;i++)await Task.Delay(50);
+            return current!.Notes.Single(n=>n.Quote==phrase);
+        }
+        var complete=await Capture("一次正常的摘录");
+        if(complete.Background!="样本背景"||complete.LastService!=Ai.Chat||complete.LastTokens!=21||mock.Sent.Contains("PRIVATE_NEVER_SEND"))
+            throw new Exception("automatic result "+complete.State+" "+complete.Error+" calls="+mock.Calls+" status="+status.Text);
+        mock.Status=System.Net.HttpStatusCode.Unauthorized;
+        var failed=await Capture("授权失效仍保留原句");
+        if(failed.State!="待整理"||failed.Thought!="PRIVATE_NEVER_SEND"||mock.Calls!=3||cfg.Service!=Ai.Chat)
+            throw new Exception("unauthorized fallback "+failed.State+" calls="+mock.Calls);
+    }
+    async Task CheckBrowser(string dir)
+    {
+        var path=Path.Combine(dir,"reading");
+        var book=new Vault(path,":memory:");
+        var a=book.GetOrCreate("论文研究");
+        var b=book.GetOrCreate("研究方法");
+        var c=book.GetOrCreate("随手记");
+        var today=DateTimeOffset.Now;
+        var first=new Note{Title="让消融实验排除替代解释",Quote="一个好的消融实验，应该能够排除另一种合理的机制解释。",
+            Thought="重新设计实验三。增加参数量相近的对照组，看看性能提升是否真的来自新模块。",Created=today,Starred=true,
+            Tags=["实验设计","因果分析","消融实验"],Background="讨论模型改进时，新增模块同时增加了参数量。当前实验能说明性能有所提升，但还无法区分结构与容量各自的贡献。",
+            Insight="保留变量，替换目标机制，观察增益能否复现。",ProjectId=a.Id,State="已整理",LastService=Ai.Chat,LastTokens=958,
+            ThreadId=Guid.NewGuid().ToString(),TurnId="turn-1",ItemId="item-1",ReplyTime=today.AddMinutes(-3),
+            Question="怎样设计有说服力的消融实验？",ChatTitle="怎样设计有说服力的消融实验",Context="控制变量后再比较结果。"};
+        book.Save(first);
+        book.Save(new Note{ProjectId=a.Id,Created=today.AddDays(-1),Title="边界条件也是研究结果",Quote="补一组低样本量实验。",Tags=["实验设计","边界条件"],State="待整理"});
+        book.Save(new Note{ProjectId=b.Id,Created=today.AddDays(-3),Title="从反例开始写假设",Quote="先写什么会让自己的假设不成立。",Tags=["因果分析"]});
+        book.Save(new Note{ProjectId=c.Id,Created=today.AddDays(-4),Title="给旧问题留一扇窗",Quote="周末复盘时再看一遍。"});
+        book.Save(new Note{ProjectId=b.Id,Created=today.AddDays(-8),Title="如何阅读一张结果表",Quote="整理不同论文的对照标准。"});
+        cfg.VaultPath=path;
+        ResetFilter();selected=first.Id;Adopt(book,new Shelf(path));Show(0);
+        SetStatus("本机资料库    ·    5 条摘录");
+        await Task.Delay(350);
+        if(counter.Text!="5 条"||selected!=first.Id||cards.Children.Count!=5||reader.Content==null)throw new Exception("library");
+#if WINDOWS
+        if(Environment.GetEnvironmentVariable("SHIJU_CHECK_RENDER")=="1")await SaveBrowserImage();
+#endif
+        Filter("recent");if(counter.Text!="4 条")throw new Exception("recent");
+        Filter("star");if(selected!=first.Id||counter.Text!="1 条")throw new Exception("star");
+        Filter("p:"+a.Id);if(counter.Text!="2 条")throw new Exception("project");
+        search.Text="边界";if(counter.Text!="1 条")throw new Exception("search");
+        Filter("t:因果分析");if(counter.Text!="2 条")throw new Exception("tag");
+        Filter("pending");if(counter.Text!="1 条")throw new Exception("pending");
+        Filter("missing");if(counter.Text!="4 条")throw new Exception("missing");
+        var moved=first.Copy();moved.Deleted=true;book.Save(moved);
+        Filter("trash");if(selected!=first.Id||counter.Text!="1 条")throw new Exception("trash");
+        moved.Deleted=false;book.Save(moved);
+        SelectNote(first.Id);if(counter.Text!="5 条"||selected!=first.Id)throw new Exception("restore");
+    }
+#if WINDOWS
+    async Task SaveBrowserImage()
+    {
+        // Render only this test app's synthetic page, never capture the desktop.
+        var renderer=new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap();
+        var root=(Microsoft.UI.Xaml.FrameworkElement)host.Handler!.PlatformView!;
+        await renderer.RenderAsync(root,(int)root.ActualWidth,(int)root.ActualHeight);
+        var pixels=await renderer.GetPixelsAsync();
+        var data=new byte[pixels.Length];
+        using(var read=Windows.Storage.Streams.DataReader.FromBuffer(pixels))read.ReadBytes(data);
+        using var buffer=new Windows.Storage.Streams.InMemoryRandomAccessStream();
+        var encoder=await Windows.Graphics.Imaging.BitmapEncoder.CreateAsync(Windows.Graphics.Imaging.BitmapEncoder.PngEncoderId,buffer);
+        encoder.SetPixelData(Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8,Windows.Graphics.Imaging.BitmapAlphaMode.Premultiplied,
+            (uint)renderer.PixelWidth,(uint)renderer.PixelHeight,96,96,data);
+        await encoder.FlushAsync();buffer.Seek(0);
+        var png=new byte[buffer.Size];
+        using var reader=new Windows.Storage.Streams.DataReader(buffer.GetInputStreamAt(0));
+        await reader.LoadAsync((uint)buffer.Size);reader.ReadBytes(png);
+        File.WriteAllBytes(Path.Combine(AppContext.BaseDirectory,"library.png"),png);
+    }
+#endif
+    async Task RunDesktopChecks()
+    {
+        var dir=Path.Combine(AppContext.BaseDirectory,"example-"+Guid.NewGuid().ToString("N"));
+        var report=Path.Combine(AppContext.BaseDirectory,"check.log");
+        try
+        {
+            File.WriteAllText(report,"Starting");
+            await Task.Run(AuthorizationChecks.Run);
+            await Task.Run(PlanApiChecks.Run);
+            Directory.CreateDirectory(dir);
+            await TransferChecks.Run(dir);
+            string check="offline OAuth, streaming, auto-arrange + failure retention, installer, transfer, conflicts";
+#if WINDOWS
+            CheckInstaller(dir);
+            string file=Path.Combine(dir,"test.dpapi");
+            var account=new PlanAccount{Client="local-test",Subject="test",Access="synthetic",Scope=Authorization.Permission};
+            var accountSet=PlanAccounts.Empty().Replace(account);
+            accountSet.Save(file);
+            if(PlanAccounts.Read(file).Current?.Key!=account.Key||File.ReadAllText(file).Contains("synthetic"))throw new Exception("DPAPI");
+            check+=", DPAPI, "+await PlatformCheck();
+#endif
+            cfg=Settings.Parse("""{"Service":"chatgpt","AutoAI":true,"ChatAuto":true,"AutoAccount":"unavailable","Hotkey":"Ctrl+Alt+Y","Servers":[{"Alias":"ResearchBox","Folder":"~/notes"}]}""");
+            if(cfg.Automatic||cfg.Servers.Count!=1||cfg.Hotkey!="Ctrl+Alt+Y")throw new Exception("legacy preferences");
+            cfg.VaultPath=Path.Combine(dir,"notes");
+            RebuildShelves();SetupBrowser();composer=Compose();
+            await Inspect(new Shelf(cfg.VaultPath),true);
+            Show(3);
+            await Task.Delay(220);
+            if(organize.IsChecked||organize.IsEnabled)throw new Exception("no consent for another account");
+            Show(4);await Task.Delay(100);
+            await FillCapture(new("控制模型容量有助于理解机制。","https://chatgpt.com/c/sample?discard=yes"));
+            if(activeTab!=1||excerpt.Text==""||origin.SelectedIndex!=0)throw new Exception("capture routing");
+            project.Text="研究方法";
+            await CommitCapture();
+            var first=current!.Notes.Single();
+            if(first.Context!=""||first.ChatUri.Contains('?'))throw new Exception("direct");
+            Show(1);
+            excerpt.Text="加入参数匹配的对照组。";style.SelectedIndex=1;
+            supplement.Text="如何分离结构和容量的贡献？";link.Text="https://chatgpt.com/c/sample";
+            await CommitCapture();
+            if(current!.Notes.Count!=2||current.Notes.Any(x=>x.ProjectId!=first.ProjectId)||current.Notes.All(x=>x.Context==""))
+                throw new Exception("context and project");
+            await Task.Delay(120);
+            var source=current;
+            cfg.Unified=new Shelf(Path.Combine(dir,"central"));
+            using var target=await cfg.Unified.Open(true);
+            RebuildShelves();Show(2);
+            await Task.Delay(120);
+            await Transfer.Preview(source,target,true).ExecuteAsync();
+            if(target.Notes.Count!=2)throw new Exception("migration");
+            await FillCapture(new("本机 Codex 摘录","",true));
+            if(origin.SelectedIndex!=1)throw new Exception("local source");
+            await CommitCapture();
+            await FillCapture(new("模拟远程摘录","codex://threads/"+Guid.NewGuid().ToString()+"?hostId=ssh:UnconfiguredHost"));
+            if(origin.SelectedIndex!=2||OriginAlias()!="")throw new Exception("remote origin must be confirmed");
+            ResetDraft();
+            if(current!.Notes.Count!=3||!cfg.Unified.Matches(current))throw new Exception("routing");
+            await CheckOrganization();
+            await CheckBrowser(dir);
+            check+=", filters, projects, tags, search, trash";
+            await Task.Delay(150);
+            File.WriteAllText(report,"OK  "+check+", MAUI preferences, guide, direct excerpt, context, project, storage, migration, designated save");
+        }
+        catch(Exception e){File.WriteAllText(report,e.ToString());}
+        finally
+        {
+            current?.Dispose();current=null;
+            if(Path.GetDirectoryName(dir)==Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory)&&
+                Path.GetFileName(dir).StartsWith("example-")&&Directory.Exists(dir))Directory.Delete(dir,true);
+            Microsoft.Maui.Controls.Application.Current?.Quit();
+        }
+    }
+}
+#endif
