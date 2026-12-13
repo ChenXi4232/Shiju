@@ -110,14 +110,27 @@ internal static class RemoteSource
     public static async Task<Source> Locate(string alias,string thread,string quote,int limit,int pages,ReadWindow? window=null)
     {
         var w=window??new ReadWindow();
-        var reply=await Once(alias,new{op="locate",thread,quote,limit,pages,rounds=w.Rounds,compact=w.Compact,turn=w.Turn,item=w.Item});
-        var hits=reply.GetProperty("hits").EnumerateArray().Select(h=>new SourceHit(
-            h.GetProperty("turn").GetString()!,h.GetProperty("item").GetString()!,h.GetProperty("question").GetString()!,
-            h.GetProperty("nearby").GetString()!,h.GetProperty("replyMs").ValueKind==JsonValueKind.Number?
-                DateTimeOffset.FromUnixTimeMilliseconds(h.GetProperty("replyMs").GetInt64()).ToLocalTime():null){
-                    Requested=w.Rounds,Opening=h.GetProperty("opening").GetString()!,
-                    Previous=h.GetProperty("previous").Deserialize<List<PastTurn>>(SshPipe.Options)??[]
-                }).ToList();
+        var reply=await Once(alias,new{op="locate",thread,quote,limit,pages,rounds=w.Rounds,compact=w.Compact,turn=w.Turn,item=w.Item,full=w.Full,occurrence=w.Occurrence});
+        var fullTurns=new Dictionary<string,(string Question,string Answer)>(StringComparer.Ordinal);
+        if(reply.TryGetProperty("fullTurns",out var ft)&&ft.ValueKind==JsonValueKind.Object)
+            foreach(var entry in ft.EnumerateObject())
+                fullTurns[entry.Name]=(entry.Value.TryGetProperty("question",out var fq)?fq.GetString()??"":"",
+                    entry.Value.TryGetProperty("answer",out var fa)?fa.GetString()??"":"");
+        var hits=reply.GetProperty("hits").EnumerateArray().Select(h=>
+        {
+            var turnId=h.GetProperty("turn").GetString()!;
+            fullTurns.TryGetValue(turnId,out var full);
+            return new SourceHit(turnId,h.GetProperty("item").GetString()!,h.GetProperty("question").GetString()!,
+                h.GetProperty("nearby").GetString()!,h.GetProperty("replyMs").ValueKind==JsonValueKind.Number?
+                    DateTimeOffset.FromUnixTimeMilliseconds(h.GetProperty("replyMs").GetInt64()).ToLocalTime():null){
+                        Requested=w.Rounds,Opening=h.GetProperty("opening").GetString()!,
+                        Previous=h.GetProperty("previous").Deserialize<List<PastTurn>>(SshPipe.Options)??[],
+                        FullQuestion=full.Question??"",FullAnswer=full.Answer??"",
+                        Start=h.TryGetProperty("start",out var start)?start.GetInt32():-1,
+                        Length=h.TryGetProperty("length",out var length)?length.GetInt32():0,
+                        Occurrence=h.TryGetProperty("occurrence",out var occurrence)?occurrence.GetInt32():0
+                    };
+        }).ToList();
         return new(reply.GetProperty("title").GetString()!,reply.GetProperty("cwd").GetString()!,hits,reply.GetProperty("more").GetBoolean());
     }
 }

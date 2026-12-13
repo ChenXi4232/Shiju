@@ -187,7 +187,7 @@ internal sealed partial class NotebookPage
                 "Control 对应 Ctrl，Option 对应 Alt。需允许菜单栏助手读取辅助功能选区，未授权时可手动粘贴。",13,Faint));
         var layout=Column(16,Split(Text("设置",25,Ink,true),actions,GridLength.Star,GridLength.Auto),
             Box(shortcuts,Mint),Box(ServicePane()),ContextSettings(),
-            Text("拾句 1.5.1   ·   账户与凭据保留在当前设备，资料库可在「存储与同步」中管理。",12,Faint));
+            Text("拾句 1.6.0   ·   账户与凭据保留在当前设备，资料库可在「存储与同步」中管理。",12,Faint));
 #if WINDOWS
         var appDir=new DirectoryInfo(AppContext.BaseDirectory);
         if(appDir.Name.Equals("app",StringComparison.OrdinalIgnoreCase) && appDir.Parent is DirectoryInfo folder)

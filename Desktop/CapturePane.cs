@@ -31,7 +31,7 @@ internal sealed partial class NotebookPage
         connection.ItemDisplayBinding=new Binding(nameof(RemoteProfile.Alias));
         more=Column(7,supplement,Run("从剪贴板追加一段",()=>Paste(supplement,true)));
         chatContext=Column(8,Field("背景材料",style),more);
-        keepRow=Row(6,keep,Text("保留已定位的原问题和附近回复",13,Faint));
+        keepRow=Row(6,keep,Text("在资料库保存本轮完整提问和回复，按位置标记摘录",13,Faint));
         sshSource=Column(6,Split(Field("实际运行对话的服务器",connection),Run("选择远程对话",ChooseRemoteThread),GridLength.Star,GridLength.Auto),
             Text("新服务器可在「存储与同步」中添加。读取对话与保存位置分别确定。",12,Faint));
         var body=Column(13,Text("新摘录",24,Ink,true),
@@ -86,7 +86,7 @@ internal sealed partial class NotebookPage
         more.IsVisible=chat&&style.SelectedIndex==1;
         link.Placeholder=chat?"可选，https://chatgpt.com/c/…":"可选，Codex 对话链接或会话 ID";
         captureHint.Text=chat?"普通聊天只会保存你提供的内容。链接用于返回原会话，不会读取云端历史。":
-            "填写链接后，保存时匹配原句。找到所在工作目录且存回来源库时，会记住手填的项目。省略链接可直接保存。";
+            "填写对话链接可定位原句。保留完整问答会在目标库写入本轮可见文字，AI 整理仍按设置截取。省略链接可直接保存。";
         string alias=OriginAlias();
         if(sshSource.IsVisible&&alias==""){destination.Text="请先选择来源服务器。";return;}
         try{destination.Text=(cfg.Unified==null?"跟随来源  ·  ":"指定资料库  ·  ")+Shelf.For(cfg,alias).Label;}
@@ -139,7 +139,7 @@ internal sealed partial class NotebookPage
         Source? found=null;
         try
         {
-            var window=new ReadWindow(Compact:cfg.Compact);
+            var window=new ReadWindow(Compact:cfg.Compact,Full:note.KeepContext);
             found=await Task.Run(()=>alias==""?Codex.Locate(note.ThreadId,note.Quote,note.Limit,5,window):
                 RemoteSource.Locate(alias,note.ThreadId,note.Quote,note.Limit,5,window));
         }
@@ -150,14 +150,22 @@ internal sealed partial class NotebookPage
             int index=0;
             if(found.Hits.Count>1||found.More)
             {
-                var choices=found.Hits.Select((h,i)=>$"{i+1}  {h.Reply:MM-dd HH:mm}  ·  {Note.Short(h.Question,60)}").ToArray();
+                var choices=found.Hits.Select((h,i)=>{
+                    string sample=h.Start>=0?Codex.Slice(h.FullAnswer,h.Start,68):h.Nearby;
+                    return $"{i+1}  {h.Reply:MM-dd HH:mm}  ·  {Note.Short(h.Question,26)}  ·  第 {h.Occurrence+1} 处  ·  {Note.Short(sample,68)}";
+                }).ToArray();
                 var picked=await DisplayActionSheetAsync("原句出现多次，请核对对应问题","取消",null,choices);
                 index=Array.IndexOf(choices,picked);
                 if(index<0){SetStatus("已保留草稿，请核对对话。");return (false,"");}
             }
             var hit=found.Hits[index];
             note.ChatTitle=found.Title;note.TurnId=hit.Turn;note.ItemId=hit.Item;note.ReplyTime=hit.Reply;
-            if(note.KeepContext){note.Question=hit.Question;note.Context=hit.Nearby;}
+            note.Occurrence=hit.Occurrence;
+            if(note.KeepContext&&!TurnAnchor.Attach(note,hit.FullQuestion,hit.FullAnswer,hit.Start,hit.Length,hit.Occurrence))
+            {
+                if(!await DisplayAlertAsync("无法可靠标记完整问答","可以保存原句和匹配到的附近片段，之后从详情补全。","保留片段","返回"))return (false,"");
+                note.Question=hit.Question;note.Context=hit.Nearby;
+            }
             return (true,found.Cwd);
         }
         if(requireMatch)throw new IOException("未能定位到原句，保留原来源。请核对会话和服务器。");

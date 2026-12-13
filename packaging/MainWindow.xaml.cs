@@ -25,15 +25,15 @@ public partial class MainWindow : Window
         StatusText.Text = installed
             ? "检测到已安装版本。更新会保留原有快捷方式、个人偏好和资料库。请先右键托盘图标，选择「退出拾句」。"
             : "安装器无需管理员权限。可从 Windows「已安装的应用」或开始菜单「卸载拾句」移除程序。卸载会保留所有个人偏好和资料库。";
-        InstallButton.Content = installed ? "更新到 1.5.1" : "安装";
+        InstallButton.Content = installed ? "更新到 1.6.0" : "安装";
         UninstallButton.IsEnabled = installed;
     }
 
     private void Install_Click(object sender, RoutedEventArgs e)
     {
         string prompt = installed
-            ? "确认更新到拾句 1.5.1？安装程序会替换清单中的旧版程序文件并添加卸载入口。"
-            : "确认在以下目录安装拾句 1.5.1？";
+            ? "确认更新到拾句 1.6.0？安装程序会替换清单中的旧版程序文件并添加卸载入口。"
+            : "确认在以下目录安装拾句 1.6.0？";
         if (MessageBox.Show(this, prompt + "\n\n" + InstallRoot, "拾句安装程序", MessageBoxButton.YesNo,
             MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         Execute(() =>
@@ -43,7 +43,7 @@ public partial class MainWindow : Window
             var self = Environment.ProcessPath ?? throw new IOException("无法定位安装程序。");
             Installation.Configure(InstallRoot, payload, installed, self, Links, UninstallLink, TryCreateShortcut,
                 () => Registration.Commit(InstallRoot, false));
-        }, installed ? "已更新至拾句 1.5.1。" : "已安装拾句 1.5.1。");
+        }, installed ? "已更新至拾句 1.6.0。" : "已安装拾句 1.6.0。");
     }
 
     private void Uninstall_Click(object sender, RoutedEventArgs e) => RequestRemoval();

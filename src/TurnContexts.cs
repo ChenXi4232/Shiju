@@ -3,6 +3,62 @@ using System.Text.RegularExpressions;
 
 namespace Shiju;
 
+// Only formatting differences between a rendered selection and the Markdown source.
+// Ordinary selections need no patch and store only a range in the shared answer.
+internal sealed record DisplayGap(int At,int Remove,string Insert);
+
+internal static class TurnAnchor
+{
+    static bool Decoration(char c)=>char.IsWhiteSpace(c)||"*_~#>[]\u0060\u200b".Contains(c);
+    static bool Range(string text,int start,int length)=>start>=0&&length>0&&start<=text.Length-length&&
+        !char.IsLowSurrogate(text[start])&&!char.IsHighSurrogate(text[start+length-1]);
+
+    public static bool Attach(Note note,string question,string answer,int start,int length,int occurrence)
+    {
+        if(!note.KeepContext||note.SourceKind!="codex"||note.TurnId==""||note.ItemId==""||note.ThreadId==""||
+           occurrence<0||string.IsNullOrWhiteSpace(note.Quote)||!Range(answer,start,length))return false;
+        var original=answer.AsSpan(start,length);
+        var quote=note.Quote;
+        List<DisplayGap>? gaps=null;
+        if(!original.SequenceEqual(quote.AsSpan()))
+        {
+            int i=0,j=0;
+            while(i<length||j<quote.Length)
+            {
+                if(i<length&&j<quote.Length&&original[i]==quote[j]){i++;j++;continue;}
+                int a=i,b=j;
+                while(i<length&&Decoration(original[i]))i++;
+                while(j<quote.Length&&Decoration(quote[j]))j++;
+                if(i==a&&j==b)return false;
+                (gaps??=[]).Add(new(a,i-a,quote[b..j]));
+            }
+        }
+        note.QuoteFormatting=gaps?.ToArray();
+        note.FullTurn=true;note.Question=question;note.Context=answer;
+        note.QuoteStart=start;note.QuoteLength=length;note.Occurrence=occurrence;
+        return true;
+    }
+
+    public static string Read(Note note,string answer)
+    {
+        if(!Range(answer,note.QuoteStart,note.QuoteLength)||note.Occurrence<0)
+            throw new InvalidDataException("原文定位已超出本轮回复。");
+        string raw=answer.Substring(note.QuoteStart,note.QuoteLength);
+        if(note.QuoteFormatting==null)return raw;
+        int written=0;
+        var result=new StringBuilder();
+        foreach(var gap in note.QuoteFormatting)
+        {
+            if(gap==null||gap.Insert==null||gap.At<written||gap.Remove<0||gap.At>raw.Length-gap.Remove||
+                !raw.Substring(gap.At,gap.Remove).All(Decoration)||!gap.Insert.All(Decoration))
+                throw new InvalidDataException("摘录排版定位无效。");
+            result.Append(raw,written,gap.At-written).Append(gap.Insert);
+            written=gap.At+gap.Remove;
+        }
+        return result.Append(raw,written,raw.Length-written).ToString();
+    }
+}
+
 internal static class TurnContexts
 {
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -44,34 +100,56 @@ internal static class TurnContexts
     {
         var doc=previous??new Document(1,n.Origin,n.ThreadId,n.TurnId,n.Question,[]);
         if(doc.Question==""&&n.Question!="")doc=doc with{Question=n.Question};
-        // Legacy captures may have clipped the question differently. Keep that variant
-        // inline on its own card instead of changing another card's original question.
-        n.SharedQuestion=n.Question!=""&&n.Question==doc.Question;
-        if(n.Context!="")
+        // The same file can already contain legacy slices. Append new versions,
+        // never rebase old offsets onto an edited or still-growing answer.
+        string Store(string value)
         {
-            var part=doc.Fragments.FirstOrDefault(x=>x.Text==n.Context);
+            var part=doc.Fragments.FirstOrDefault(x=>x.Text==value);
             if(part==null)
             {
-                part=new Fragment(Guid.NewGuid().ToString("N"),n.Context);
+                part=new Fragment(Guid.NewGuid().ToString("N"),value);
                 doc=doc with{Fragments=[..doc.Fragments,part]};
             }
-            n.ContextPart=part.Id;
+            return part.Id;
+        }
+        n.SharedQuestion=n.Question!=""&&n.Question==doc.Question;
+        if(n.SharedQuestion)n.Question=doc.Question;
+        if(n.FullTurn)
+        {
+            if(TurnAnchor.Read(n,n.Context)!=n.Quote)throw new InvalidDataException("原句与本轮回复的定位不符，已停止保存。");
+            if(!n.SharedQuestion&&n.Question!="")n.QuestionPart=Store(n.Question);
+        }
+        if(n.Context!="")
+        {
+            n.ContextPart=Store(n.Context);
+            n.Context=doc.Fragments.First(x=>x.Id==n.ContextPart).Text;
         }
         return doc;
     }
     internal static void Restore(Note n,Document doc)
     {
-        var question=n.SharedQuestion?doc.Question:n.Question;
+        if(n.QuestionPart!=null&&(!n.FullTurn||n.SharedQuestion)||n.FullTurn&&n.ContextPart=="")
+            throw new InvalidDataException("问答引用无效。");
+        var question=n.SharedQuestion?doc.Question:n.QuestionPart==null?n.Question:
+            doc.Fragments.FirstOrDefault(p=>p.Id==n.QuestionPart)?.Text??throw new InvalidDataException("本轮提问已缺失。");
         var body=n.ContextPart==""?"":doc.Fragments.FirstOrDefault(p=>p.Id==n.ContextPart)?.Text;
         if(doc.Origin!=n.Origin||doc.ThreadId!=n.ThreadId||doc.TurnId!=n.TurnId||body==null||n.ContextPart!=""&&body==""||
             n.SharedQuestion&&question==""||n.Question!=""&&question!=n.Question||n.Context!=""&&body!=n.Context||
             string.IsNullOrWhiteSpace(body)&&string.IsNullOrWhiteSpace(question))
             throw new InvalidDataException("卡片引用的上下文缺失或与原文冲突。");
+        if(n.FullTurn)
+        {
+            string quote=TurnAnchor.Read(n,body);
+            if(string.IsNullOrWhiteSpace(quote)||n.Quote!=""&&n.Quote!=quote)
+                throw new InvalidDataException("原句与本轮回复不符。");
+            n.Quote=quote;
+            if(n.Title=="")n.Title=Note.Short(quote);
+        }
         n.Question=question;n.Context=body;
     }
     internal static string ForBackup(Document doc,IEnumerable<Note> notes)
     {
-        var keep=notes.Select(n=>n.ContextPart).ToHashSet(StringComparer.Ordinal);
+        var keep=notes.SelectMany(n=>new[]{n.ContextPart,n.QuestionPart}).ToHashSet(StringComparer.Ordinal);
         return JsonSerializer.Serialize(doc with{
             Question=notes.Any(n=>n.SharedQuestion)?doc.Question:"",
             Fragments=doc.Fragments.Where(f=>keep.Contains(f.Id)).ToArray()
@@ -129,6 +207,7 @@ internal sealed partial class Vault
         catch(Exception e) when(e is IOException or JsonException or InvalidDataException or UnauthorizedAccessException)
         {
             n.ContextUnavailable=true;Skipped++;
+            if(n.Title=="")n.Title="无法读取原句 · 请恢复共享问答";
         }
     }
 
@@ -150,8 +229,13 @@ internal sealed partial class Vault
             var old=book.Notes.FirstOrDefault(x=>x.Id==n.Id);
             if(n.ContextUnavailable||old?.ContextUnavailable==true)throw new IOException(BadTurn);
             if(old is {ContextRef.Length:>0})Observe(TurnContexts.Key(old.ContextRef));
-            n.ContextRef=n.ContextPart="";n.SharedQuestion=false;
-            if(!n.KeepContext){n.Question=n.Context="";return;}
+            n.ContextRef=n.ContextPart="";n.SharedQuestion=false;n.QuestionPart=null;
+            if(!n.KeepContext)
+            {
+                n.Question=n.Context="";n.FullTurn=false;n.QuoteStart=-1;n.QuoteLength=0;n.QuoteFormatting=null;
+                return;
+            }
+            if(n.FullTurn&&!TurnContexts.Eligible(n))throw new InvalidDataException("无法写入未绑定的本轮问答。");
             if(!TurnContexts.Eligible(n))return;
             n.ContextRef=TurnContexts.Id(n);
             var key=TurnContexts.Key(n.ContextRef);

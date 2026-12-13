@@ -9,6 +9,7 @@ internal static class TurnChecks
     }
     public static async Task Run(string dir,string? host=null)
     {
+        await FullTurnChecks.Run(dir,host);
         string thread=Guid.NewGuid().ToString();
         const string question="这是共用的原始问题",context="这里是同一段完整的原始回复";
         Note Sample(string label)=>new(){Title=label,Quote=label,ThreadId=thread,TurnId="t1",ItemId="item",

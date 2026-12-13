@@ -8,20 +8,28 @@ internal sealed class SearchIndex : IDisposable
 {
     private readonly string _dbFile;
     private readonly Dictionary<string, Note> _notes = new(StringComparer.Ordinal);
+    private readonly Dictionary<string,HashSet<string>> _keywords = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _shared = new(StringComparer.Ordinal);
     private SqliteConnection? _connection;
     private bool _disposed;
 
     public SearchIndex(string dbFile) => _dbFile = dbFile==":memory:" ? dbFile : Path.GetFullPath(dbFile);
 
     public bool Indexed { get; private set; }
+    internal long Revision { get; private set; }
 
     /// <summary>Rebuild the FTS index from the authoritative note snapshot.</summary>
     public void Rebuild(IEnumerable<Note> notes)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        _notes.Clear();
+        Revision++;
+        _notes.Clear();_keywords.Clear();_shared.Clear();
         foreach (var note in notes)
-            if (!note.Deleted && !string.IsNullOrWhiteSpace(note.Id)) _notes[note.Id] = note;
+            if (!note.Deleted && !string.IsNullOrWhiteSpace(note.Id))
+            {
+                _notes[note.Id] = note;
+                if (note.ContextRef!="") _shared.Add(note.Id);
+            }
 
         Indexed = false;
         try
@@ -46,6 +54,8 @@ internal sealed class SearchIndex : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (string.IsNullOrWhiteSpace(n.Id)) return;
+        Revision++;
+        _keywords.Remove(n.Id);_shared.Remove(n.Id);
 
         if (n.Deleted)
         {
@@ -55,6 +65,7 @@ internal sealed class SearchIndex : IDisposable
         }
 
         _notes[n.Id] = n;
+        if (n.ContextRef!="") _shared.Add(n.Id);
         if (Indexed) TryUpdateFts(n, deleteOnly: false);
     }
 
@@ -67,6 +78,31 @@ internal sealed class SearchIndex : IDisposable
         // Trigram MATCH handles arbitrary Chinese substrings for terms of 3+ characters.
         // Short terms remain in the final in-memory filter, since trigram has no short token.
         var longTerms = terms.Where(t => t.Length >= 3).ToArray();
+        var seen=new Dictionary<(string Turn,string Part,string Term),bool>();
+        bool SharedHit(string turn,string part,string text,string term)
+        {
+            if(string.IsNullOrEmpty(text))return false;
+            var key=(turn,part,term);
+            if(!seen.TryGetValue(key,out bool found))
+                seen[key]=found=text.Contains(term,StringComparison.OrdinalIgnoreCase);
+            return found;
+        }
+        bool Matches(Note n)
+        {
+            var body=SearchableText(n);
+            foreach(var term in terms)
+            {
+                if(body.Contains(term,StringComparison.OrdinalIgnoreCase))continue;
+                if(n.ContextRef!=""&&!n.ContextUnavailable&&n.KeepContext)
+                {
+                    if(n.SharedQuestion&&SharedHit(n.ContextRef,"?",n.Question,term))continue;
+                    if(!n.SharedQuestion&&n.QuestionPart is string part&&SharedHit(n.ContextRef,part,n.Question,term))continue;
+                    if(n.ContextPart!=""&&SharedHit(n.ContextRef,n.ContextPart,n.Context,term))continue;
+                }
+                return false;
+            }
+            return true;
+        }
         if (Indexed && longTerms.Length > 0)
         {
             try
@@ -77,7 +113,10 @@ internal sealed class SearchIndex : IDisposable
                 var candidates = new HashSet<string>(StringComparer.Ordinal);
                 using var reader = command.ExecuteReader();
                 while (reader.Read()) candidates.Add(reader.GetString(0));
-                return candidates.Where(id => _notes.TryGetValue(id, out var n) && Matches(n, terms))
+                // A query can straddle a card and its shared turn. Keep shared text out
+                // of the per-card FTS rows and inspect each distinct fragment once per term.
+                candidates.UnionWith(_shared);
+                return candidates.Where(id => _notes.TryGetValue(id, out var n) && Matches(n))
                     .ToHashSet(StringComparer.Ordinal);
             }
             catch
@@ -87,7 +126,7 @@ internal sealed class SearchIndex : IDisposable
             }
         }
 
-        return _notes.Values.Where(n => Matches(n, terms)).Select(n => n.Id).ToHashSet(StringComparer.Ordinal);
+        return _notes.Values.Where(Matches).Select(n => n.Id).ToHashSet(StringComparer.Ordinal);
     }
 
     public List<(Note Item, string Reason)> Related(Note note, IEnumerable<Note> notes)
@@ -105,8 +144,13 @@ internal sealed class SearchIndex : IDisposable
             if (candidate.Deleted || string.IsNullOrWhiteSpace(candidate.Id) || excluded.Contains(candidate.Id)) continue;
             if ((candidate.Links ?? []).Contains(note.Id, StringComparer.Ordinal)) continue;
 
-            var sharedTags = (candidate.Tags ?? []).Where(ownTags.Contains).Distinct(StringComparer.OrdinalIgnoreCase).Count();
-            var sharedWords = Keywords(candidate).Intersect(ownKeywords, StringComparer.OrdinalIgnoreCase).Count();
+            var sharedTags=ownTags.Count==0||candidate.Tags.Count==0?0:
+                candidate.Tags.Where(ownTags.Contains).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+            var words=Keywords(candidate);
+            var sharedWords=0;
+            var smaller=words.Count<ownKeywords.Count?words:ownKeywords;
+            var larger=ReferenceEquals(smaller,words)?ownKeywords:words;
+            foreach(var word in smaller)if(larger.Contains(word))sharedWords++;
             var sameProject = IsRealProject(note.ProjectId) &&
                               string.Equals(note.ProjectId, candidate.ProjectId, StringComparison.OrdinalIgnoreCase);
             var otherThread = NotBlank(ownThreadId) && NotBlank(candidate.ThreadId) &&
@@ -188,12 +232,11 @@ internal sealed class SearchIndex : IDisposable
         _connection = null;
     }
 
-    private static bool Matches(Note note, string[] terms) =>
-        terms.All(term => SearchableText(note).Contains(term, StringComparison.OrdinalIgnoreCase));
-
     private static string SearchableText(Note n) => string.Join('\n', new[]
     {
-        n.Title, n.Quote, n.Thought, n.Background, n.Insight, n.Question, n.Context,
+        n.Title, n.Quote, n.Thought, n.Background, n.Insight,
+        n.KeepContext&&(n.ContextRef==""||!n.SharedQuestion&&n.QuestionPart==null)?n.Question:"",
+        n.KeepContext&&(n.ContextRef==""||n.ContextPart=="")?n.Context:"",
         n.ChatTitle, string.Join(' ', n.Tags ?? [])
     }.Where(NotBlank));
 
@@ -202,14 +245,20 @@ internal sealed class SearchIndex : IDisposable
 
     private static string QuoteFtsTerm(string term) => "\"" + term.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
 
-    private static HashSet<string> Keywords(Note n)
+    private static readonly HashSet<string> StopWords = new(StringComparer.OrdinalIgnoreCase)
     {
-        var text = string.Join('\n', new[] { n.Title, n.Quote, n.Thought, n.Background, n.Insight, n.Question, n.Context }.Where(NotBlank));
+        "这个", "那个", "我们", "你们", "他们", "可以", "如果", "因为", "所以", "但是", "然后", "一个", "一些", "没有", "不是", "进行", "使用", "通过", "对于", "以及", "已经", "可能", "应该", "其中", "自己", "什么", "怎么", "如何", "时候", "这里", "那里", "关于"
+    };
+
+    private HashSet<string> Keywords(Note n)
+    {
+        // The excerpt and its annotations carry the recommendation signal. A long turn
+        // shared by many notes would drown out that signal and repeat the same tokenization.
+        bool tracked=_notes.TryGetValue(n.Id,out var current)&&ReferenceEquals(current,n);
+        if(tracked&&_keywords.TryGetValue(n.Id,out var cached))return cached;
+        static string Sample(string value)=>value.Length>384?value[..384]:value;
+        var text=string.Join('\n',new[]{n.Title,n.Quote,n.Thought,n.Background,n.Insight}.Where(NotBlank).Select(Sample));
         var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var stopWords = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "这个", "那个", "我们", "你们", "他们", "可以", "如果", "因为", "所以", "但是", "然后", "一个", "一些", "没有", "不是", "进行", "使用", "通过", "对于", "以及", "已经", "可能", "应该", "其中", "自己", "什么", "怎么", "如何", "时候", "这里", "那里", "关于"
-        };
         foreach (Match match in Regex.Matches(text, @"[\p{IsCJKUnifiedIdeographs}]+|[A-Za-z\p{Nd}_]{3,}"))
         {
             var token = match.Value;
@@ -218,11 +267,12 @@ internal sealed class SearchIndex : IDisposable
                 for (var i = 0; i < token.Length - 1; i++)
                 {
                     var bigram = token.Substring(i, 2);
-                    if (!stopWords.Contains(bigram)) result.Add(bigram);
+                    if (!StopWords.Contains(bigram)) result.Add(bigram);
                 }
             }
-            else if (!stopWords.Contains(token)) result.Add(token);
+            else if (!StopWords.Contains(token)) result.Add(token);
         }
+        if(tracked)_keywords[n.Id]=result;
         return result;
     }
 
@@ -236,6 +286,7 @@ internal sealed class SearchIndex : IDisposable
     {
         if (_disposed) return;
         CloseConnection();
+        _notes.Clear();_keywords.Clear();_shared.Clear();
         _disposed = true;
         GC.SuppressFinalize(this);
     }

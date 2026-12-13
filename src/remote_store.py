@@ -161,7 +161,7 @@ def _commit(req):
                              "不允许覆盖已有的共享上下文。")
             if rel.endswith(".md"):
                 for contents in (change["text"], before[path].decode("utf8") if version else None):
-                    _require(contents is None or contents.lstrip("\ufeff").replace("\r\n","\n").startswith(("---\nshiju: 1\n", "---\nshiju: 2\n")),
+                    _require(contents is None or contents.lstrip("\ufeff").replace("\r\n","\n").startswith(("---\nshiju: 1\n", "---\nshiju: 2\n", "---\nshiju: 3\n")),
                              "拒绝改动不属于拾句的文件。")
         try:
             # Place new files first so a move never starts by removing the original.

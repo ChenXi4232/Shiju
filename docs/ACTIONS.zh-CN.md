@@ -9,12 +9,12 @@
 
 | 想做的事 | 下载文件 |
 |---|---|
-| Mac 上快速试用，拖到「应用程序」 | Shiju-macOS-universal-1.5.1.dmg |
-| Mac 上体验安装向导 | Shiju-macOS-universal-1.5.1.pkg |
+| Mac 上快速试用，拖到「应用程序」 | Shiju-macOS-universal-1.6.0.dmg |
+| Mac 上体验安装向导 | Shiju-macOS-universal-1.6.0.pkg |
 | Windows 当前用户安装或更新 | ShijuSetup.exe |
-| Windows 独立目录运行 | Shiju-Desktop-win-x64-1.5.1.zip |
+| Windows 独立目录运行 | Shiju-Desktop-win-x64-1.6.0.zip |
 
-Mac 的两种包使用同一份通用应用，任选一种。先验证启动、菜单栏与退出，再用虚构原句测试 Control + Option + J、粘贴、摘录与复制。有旧库的其他电脑也需要升级到 1.5.1 或更高版本，连接真实库前建议导出备份。
+Mac 的两种包使用同一份通用应用，任选一种。先验证启动、菜单栏与退出，再用虚构原句测试 Control + Option + J、粘贴、摘录与复制。有旧库的其他电脑也需要升级到 1.6.0 或更高版本，连接真实库前建议导出备份。
 
 ## 后续构建
 

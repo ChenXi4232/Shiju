@@ -1,4 +1,4 @@
-# 拾句 · Shiju 1.5.1
+# 拾句 · Shiju 1.6.0
 
 从 Codex 或 ChatGPT 桌面应用摘录原句，补上想法和对话背景。笔记用明文 Markdown 保存到本机或 SSH 服务器。整理服务可用 ChatGPT OAuth、Codex CLI，也可关闭。
 
@@ -7,11 +7,13 @@
 ## 安装与升级
 
 - **Windows 安装版**请从托盘退出旧版，运行 `ShijuSetup.exe`。卸载可从 Windows「已安装的应用」、开始菜单「卸载拾句」或安装目录的 `Uninstall.exe` 进入。升级时保留原有设置和笔记。
-- **Windows 便携版**将 `Shiju-Desktop-win-x64-1.5.1.zip` 完整解压到新目录，顶层只有 `Shiju.exe` 与 `app`。双击前者启动。要移除时从托盘退出，再打开 `app/移除便携版.exe`。清理后工具自身会保留。旧版便携包请按[移除说明](Desktop/README.md)处理。
+- **Windows 便携版**将 `Shiju-Desktop-win-x64-1.6.0.zip` 完整解压到新目录，顶层只有 `Shiju.exe` 与 `app`。双击前者启动。要移除时从托盘退出，再打开 `app/移除便携版.exe`。清理后工具自身会保留。旧版便携包请按[移除说明](Desktop/README.md)处理。
 - **macOS** 将本仓库完整推送到 GitHub 默认分支，在 Actions → Build Shiju desktop → Artifacts 选择通用测试包 DMG 或 PKG。Mac 使用临时签名，未正式签名或公证，系统可能阻止打开。也可在配置好 MAUI 和 Xcode 的 Mac 上执行 `bash build-mac.sh`。详见[完整步骤](docs/ACTIONS.zh-CN.md)。
-- **同轮摘录**会复用本库里的 Codex 原问题和相同回复片段。每条摘录独立保留原句、想法与背景。请把连接同一库的客户端全部升级到 1.5.1 或更新版本。旧客户端会跳过新引用卡片。资料库搬家请保留 `.shiju`。旧笔记可在「存储与同步 → 同轮上下文」预览合并，不会因打开旧库被改写。
+- **完整问答和摘录高亮**。勾选保存本轮完整问答并定位到 Codex 原句，拾句就会保存这轮的用户输入和可见回复。匹配同一份回复的摘录只保存位置和各自的笔记属性。详情里点击「展开本轮问答」查看高亮。旧的已定位片段可点击「补全本轮问答」，确认后再写入。普通 ChatGPT 仍由用户手动追加上下文。
+- **升级须知**。使用同一资料库的设备应全部升级到 1.6.0 或更高版本。旧客户端会跳过采用位置引用的卡片。使用程序内置的 ZIP 备份与同步，或连同隐藏的 `.shiju` 一起复制。单独的 v3 Markdown 无法还原完整原句。打开旧库不会自动改写笔记。
+- **桌面交互**。左侧分类整行可点击，悬停与按下有颜色反馈。Windows 快捷键 Ctrl + F 搜索、Ctrl + N 新建摘录。切换分类时优先更新列表，按需加载完整问答。
 
-![拾句 1.5.1 三栏资料库，使用虚构样本](docs/library-1.5.1.png)
+![拾句 1.6.0 的本轮问答与多条摘录高亮，使用虚构样本](docs/turn-1.6.0.png)
 
 ## 最短使用路径
 
@@ -55,9 +57,10 @@ Get-Content dist/check-desktop/check.log
 dotnet build src/Shiju.csproj -p:CheckShiju=true -o dist/check
 dotnet dist/check/Shiju.dll
 dotnet dist/check/Shiju.dll contexts
+python -B tests/remote_turn_test.py
 ```
 
-第二个测试使用临时目录验证同轮引用、旧格式升级、备份和迁移。给 `contexts` 额外传入已配置的 SSH 别名，才会在对应服务器的临时库中补测并发与同步。详见 [SSH 说明](docs/SSH.zh-CN.md)。
+第二个测试使用临时目录验证同轮引用、旧格式升级、备份和迁移。给 `contexts` 额外传入已配置的 SSH 别名，才会在对应服务器的临时库中补测并发与同步。Python 脚本使用模拟会话测试远程正文筛选和位置换算，不需 SSH 登录。详见 [SSH 说明](docs/SSH.zh-CN.md)。
 
 ## 开源许可
 

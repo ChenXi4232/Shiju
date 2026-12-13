@@ -1,4 +1,5 @@
 #if SHIJU_DESKTOP_CHECK
+using Microsoft.Maui.Controls;
 namespace Shiju;
 
 // Compiled only with CheckDesktop=true. No user settings, network, clipboard, account or model access.
@@ -129,8 +130,24 @@ internal sealed partial class NotebookPage
             Insight="保留变量，替换目标机制，观察增益能否复现。",ProjectId=a.Id,State="已整理",LastService=Ai.Chat,LastTokens=958,
             ThreadId=Guid.NewGuid().ToString(),TurnId="turn-1",ItemId="item-1",ReplyTime=today.AddMinutes(-3),
             Question="怎样设计有说服力的消融实验？",ChatTitle="怎样设计有说服力的消融实验",Context="控制变量后再比较结果。"};
-        book.Save(first);
-        book.Save(new Note{ProjectId=a.Id,Created=today.AddDays(-1),Title="边界条件也是研究结果",Quote="补一组低样本量实验。",Tags=["实验设计","边界条件"],State="待整理"});
+        var second=new Note{ProjectId=a.Id,Created=today.AddDays(-1),Title="边界条件也是研究结果",Quote="补一组低样本量实验。",Tags=["实验设计","边界条件"],State="待整理",
+            ThreadId=first.ThreadId,TurnId=first.TurnId,ItemId=first.ItemId};
+        var answer=first.Quote+"\n\n先用一个参数量接近的模块替换原模块，让两次实验只改变待研究的机制。观察增益能否复现。\n\n"+second.Quote+
+            "如果效果只出现在样本充足时，这个边界条件本身就值得记录。";
+        foreach(var note in new[]{first,second})
+        {
+            int at=answer.IndexOf(note.Quote,StringComparison.Ordinal);
+            if(!TurnAnchor.Attach(note,first.Question,answer,at,note.Quote.Length,0))throw new Exception("attach reader example");
+            book.Save(note);
+        }
+        var overlap=first.Copy();overlap.Id="overlap";overlap.Quote=answer.Substring(4,first.QuoteLength+5);
+        overlap.QuoteStart=4;overlap.QuoteLength=overlap.Quote.Length;
+        var hidden=second.Copy();hidden.Id="removed";hidden.Deleted=true;
+        var ranges=BuildTurnHighlights(answer,first,[first,overlap,second,hidden]);
+        if(ranges.Count!=3||ranges[0].NoteId!=first.Id||ranges[0].Length!=first.QuoteLength||ranges[1].Start!=first.QuoteLength||
+           ranges[2].NoteId!=second.Id||ranges[2].Current)throw new Exception("overlap handling");
+        var stale=second.Copy();stale.Context=answer+" (changed)";stale.Id="stale";stale.QuoteStart=1;
+        if(BuildTurnHighlights(answer,first,[stale]).Last().Start!=second.QuoteStart)throw new Exception("version skew");
         book.Save(new Note{ProjectId=b.Id,Created=today.AddDays(-3),Title="从反例开始写假设",Quote="先写什么会让自己的假设不成立。",Tags=["因果分析"]});
         book.Save(new Note{ProjectId=c.Id,Created=today.AddDays(-4),Title="给旧问题留一扇窗",Quote="周末复盘时再看一遍。"});
         book.Save(new Note{ProjectId=b.Id,Created=today.AddDays(-8),Title="如何阅读一张结果表",Quote="整理不同论文的对照标准。"});
@@ -140,22 +157,61 @@ internal sealed partial class NotebookPage
         await Task.Delay(350);
         if(counter.Text!="5 条"||selected!=first.Id||cards.Children.Count!=5||reader.Content==null)throw new Exception("library");
 #if WINDOWS
-        if(Environment.GetEnvironmentVariable("SHIJU_CHECK_RENDER")=="1")await SaveBrowserImage();
+        var root=(Microsoft.UI.Xaml.FrameworkElement)host.Handler!.PlatformView!;
+        var parent=(Microsoft.UI.Xaml.FrameworkElement)browser!.Handler!.PlatformView!;
+        if(parent.KeyboardAcceleratorPlacementMode!=Microsoft.UI.Xaml.Input.KeyboardAcceleratorPlacementMode.Hidden||
+           parent.KeyboardAccelerators.Count!=2)throw new Exception("unexpected keyboard hint or missing shortcuts");
+        var originalNav=navigation.Children[0];var originalCard=cards.Children[0];
+        var originalReader=reader.Content;
+        var elapsed=new List<double>();
+        foreach(int index in new[]{1,2,0,3,0,1,2,0})
+        {
+            var row=(Border)navigation.Children[index];
+            var button=(Button)((Grid)row.Content!).Children[1];
+            if(button.Width<90||button.Height<22)throw new Exception("inactive hit area "+button.Width+"x"+button.Height);
+            var clock=Stopwatch.StartNew();
+            ((Microsoft.Maui.IButton)button).Clicked();
+            root.UpdateLayout();
+            elapsed.Add(clock.Elapsed.TotalMilliseconds);
+            if(filterKey!=new[]{"all","recent","star","pending"}[index])throw new Exception("sidebar selection");
+            if(index==1&&elapsed.Count==1&&!ReferenceEquals(originalReader,reader.Content))throw new Exception("rebuilt identical details");
+            for(int i=0;i<100&&!reader.IsEnabled;i++)await Task.Delay(10);
+            root.UpdateLayout();
+            if(!reader.IsEnabled||displayedNote?.Id!=selected)throw new Exception("deferred detail selection");
+            elapsed.Add(clock.Elapsed.TotalMilliseconds);
+            await Task.Delay(30);
+        }
+        File.WriteAllText(Path.Combine(AppContext.BaseDirectory,"navigation.log"),string.Join(", ",elapsed.Select(ms=>ms.ToString("F1"))));
+        if(!ReferenceEquals(originalNav,navigation.Children[0])||!ReferenceEquals(originalCard,cards.Children[0]))throw new Exception("navigation row recreation");
+        if(Environment.GetEnvironmentVariable("SHIJU_CHECK_RENDER")=="1")
+        {
+            await Task.Delay(200);
+            await SaveBrowserImage("library.png");
+            var panel=(VerticalStackLayout)reader.Content!;
+            var expand=panel.Children.OfType<VerticalStackLayout>().SelectMany(x=>x.Children)
+                .OfType<Grid>().SelectMany(x=>x.Children).OfType<Button>().First(b=>b.Text=="展开本轮问答");
+            ((Microsoft.Maui.IButton)expand).Clicked();
+            await Task.Delay(160);
+            await reader.ScrollToAsync(expand,ScrollToPosition.Center,false);
+            await Task.Delay(240);
+            await SaveBrowserImage("turn.png");
+        }
 #endif
         Filter("recent");if(counter.Text!="4 条")throw new Exception("recent");
         Filter("star");if(selected!=first.Id||counter.Text!="1 条")throw new Exception("star");
         Filter("p:"+a.Id);if(counter.Text!="2 条")throw new Exception("project");
-        search.Text="边界";if(counter.Text!="1 条")throw new Exception("search");
+        search.Text="边界";if(counter.Text!="2 条")throw new Exception("search across shared answer");
+        search.Text="消融实验排除";if(counter.Text!="1 条")throw new Exception("search title");
         Filter("t:因果分析");if(counter.Text!="2 条")throw new Exception("tag");
         Filter("pending");if(counter.Text!="1 条")throw new Exception("pending");
-        Filter("missing");if(counter.Text!="4 条")throw new Exception("missing");
+        Filter("missing");if(counter.Text!="3 条")throw new Exception("missing");
         var moved=first.Copy();moved.Deleted=true;book.Save(moved);
         Filter("trash");if(selected!=first.Id||counter.Text!="1 条")throw new Exception("trash");
         moved.Deleted=false;book.Save(moved);
-        SelectNote(first.Id);if(counter.Text!="5 条"||selected!=first.Id)throw new Exception("restore");
+        ResetFilter();SelectNote(first.Id);if(counter.Text!="5 条"||selected!=first.Id)throw new Exception("restore");
     }
 #if WINDOWS
-    async Task SaveBrowserImage()
+    async Task SaveBrowserImage(string name)
     {
         // Render only this test app's synthetic page, never capture the desktop.
         var renderer=new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap();
@@ -172,7 +228,7 @@ internal sealed partial class NotebookPage
         var png=new byte[buffer.Size];
         using var reader=new Windows.Storage.Streams.DataReader(buffer.GetInputStreamAt(0));
         await reader.LoadAsync((uint)buffer.Size);reader.ReadBytes(png);
-        File.WriteAllBytes(Path.Combine(AppContext.BaseDirectory,"library.png"),png);
+        File.WriteAllBytes(Path.Combine(AppContext.BaseDirectory,name),png);
     }
 #endif
     async Task RunDesktopChecks()

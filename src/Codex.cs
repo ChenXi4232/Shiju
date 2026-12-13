@@ -13,6 +13,11 @@ internal record SourceHit(string Turn,string Item,string Question,string Nearby,
     public List<PastTurn> Previous {get;init;}=[];
     public string Opening {get;init;}="";
     public int Requested {get;init;}
+    public string FullQuestion {get;init;}="";
+    public string FullAnswer {get;init;}="";
+    public int Start {get;init;}=-1;
+    public int Length {get;init;}
+    public int Occurrence {get;init;}
 }
 internal record Source(string Title,string Cwd,List<SourceHit> Hits,bool More);
 internal record Summary(string Title,string Background,string Insight,string[] Tags)
@@ -82,7 +87,7 @@ internal static class Codex
         }
         public async Task Init()
         {
-            await Call("initialize",new {clientInfo=new{name="shiju_local",title="Shiju",version="1.5.1"}});
+            await Call("initialize",new {clientInfo=new{name="shiju_local",title="Shiju",version="1.6.0"}});
             await process.StandardInput.WriteLineAsync("{\"method\":\"initialized\"}");
         }
         public async Task<JsonElement> Call(string method,object args)
@@ -131,6 +136,34 @@ internal static class Codex
     internal static void ReadTurn(JsonElement turn,List<SourceHit> hits,ReadWindow request,string quote,int limit)
     {
         string turnId=Text(turn,"id"),question="",final="",priorQuestion="";
+        var userParts=new List<string>();
+        var answerParts=new List<(string Item,string Raw,DateTimeOffset? Reply)>();
+        foreach(var item in turn.GetProperty("items").EnumerateArray())
+        {
+            var type=Text(item,"type");
+            if(type=="userMessage")
+            {
+                var raw=string.Join("\n",item.GetProperty("content").EnumerateArray().Where(c=>Text(c,"type")=="text").Select(c=>Text(c,"text")));
+                var cleaned=ConversationText.Question(raw);
+                if(cleaned!="")userParts.Add(cleaned);
+            }
+            else if(type is "agentMessage" or "plan")
+            {
+                var phase=Text(item,"phase");var raw=Text(item,"text");
+                if(raw!=""&&(type=="plan"||phase is "final_answer" or "commentary" or ""))
+                    answerParts.Add((Text(item,"id"),raw,Time(item)));
+            }
+        }
+        string fullQuestion=string.Join("\n\n",userParts);
+        var cleanedParts=answerParts.Select(p=>(p.Item,Text:ConversationText.Answer(p.Raw).Trim(),p.Reply)).Where(p=>p.Text!="").ToList();
+        string fullAnswer=string.Join("\n\n",cleanedParts.Select(p=>p.Text));
+        var segmentOffsets=new Dictionary<string,int>(StringComparer.Ordinal);
+        int offset=0;
+        foreach(var part in cleanedParts)
+        {
+            if(!segmentOffsets.ContainsKey(part.Item))segmentOffsets[part.Item]=offset;
+            offset+=part.Text.Length+2;
+        }
         int existing=hits.Count;
         foreach(var item in turn.GetProperty("items").EnumerateArray())
         {
@@ -143,16 +176,26 @@ internal static class Codex
             }
             if(type is not ("agentMessage" or "plan"))continue;
             var raw=Text(item,"text");if(raw=="")continue;
-            if(type=="plan"||Text(item,"phase") is "final_answer" or "")
+            if(type!="plan"&&Text(item,"phase") is not ("final_answer" or "commentary" or ""))continue;
+            if(type!="plan"&&(Text(item,"phase") is "final_answer" or ""))
             {final=raw;priorQuestion=question;}
             string itemId=Text(item,"id");
             if(hits.Count>=12||!request.Includes(turnId,itemId))continue;
-            foreach(int pos in Positions(raw,quote))
+            int occurrence=0;
+            var itemAnswer=ConversationText.Answer(raw).Trim();
+            int itemOffset=segmentOffsets.TryGetValue(itemId,out var foundOffset)?foundOffset:-1;
+            var itemRanges=QuoteRanges(itemAnswer,quote).ToArray();
+            foreach(var range in itemRanges)
             {
+                int currentOccurrence=occurrence++;
+                if(request.Anchored&&currentOccurrence!=request.Occurrence)continue;
                 string q=Background.Clip(question,limit/3);
-                var nearby=ConversationText.Answer(Slice(raw,pos,limit-q.Length)).Trim();
+                var nearby=Slice(itemAnswer,range.Start,limit-q.Length);
+                int fullStart=itemOffset<0?-1:itemOffset+range.Start;
                 hits.Add(new SourceHit(turnId,itemId,q,nearby,Time(item)){
-                    Opening=Slice(ConversationText.Answer(raw).Trim(),0,Math.Min(560,limit/4)),Requested=request.Rounds});
+                    Opening=Background.Clip(itemAnswer,Math.Min(560,limit/4)),Requested=request.Rounds,
+                    FullQuestion=request.Full?fullQuestion:"",FullAnswer=request.Full?fullAnswer:"",
+                    Start=request.Full?fullStart:-1,Length=request.Full?range.Length:0,Occurrence=currentOccurrence});
                 if(hits.Count>=12||request.Anchored)break;
             }
         }
@@ -182,7 +225,7 @@ internal static class Codex
         }
         return new(title,Text(t,"cwd"),hits,!string.IsNullOrEmpty(cursor));
     }
-    internal static IEnumerable<int> Positions(string text,string needle)
+    internal static IEnumerable<(int Start,int Length)> QuoteRanges(string text,string quote)
     {
         static (string,List<int>) Normalize(string s)
         {
@@ -194,12 +237,13 @@ internal static class Codex
             }
             return (b.ToString(),map);
         }
-        var (norm,map)=Normalize(text);var (key,_)=Normalize(needle);
+        var (norm,map)=Normalize(text);var (key,_)=Normalize(quote);
         if(key.Length==0)yield break;
         int at=0;
         while((at=norm.IndexOf(key,at,StringComparison.Ordinal))>=0)
-        {yield return map[at];at+=key.Length;}
+        {int start=map[at],end=map[at+key.Length-1]+1;yield return(start,end-start);at+=key.Length;}
     }
+    internal static IEnumerable<int> Positions(string text,string needle)=>QuoteRanges(text,needle).Select(r=>r.Start);
     internal static string Slice(string text,int pos,int max,double fraction=1.0/3)
     {
         if(max<=0)return "";

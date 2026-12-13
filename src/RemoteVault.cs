@@ -100,7 +100,7 @@ internal sealed partial class Vault
         if(n.FileName!="" && n.FileName!=name)Stage(n.FileName,null);
         var next=n.Copy();next.WriteTime=DateTime.UtcNow;next.FileName=name;
         stagedTurns!.Prepare(next);
-        n.ContextRef=next.ContextRef;n.ContextPart=next.ContextPart;n.SharedQuestion=next.SharedQuestion;
+        n.ContextRef=next.ContextRef;n.ContextPart=next.ContextPart;n.SharedQuestion=next.SharedQuestion;n.QuestionPart=next.QuestionPart;
         if(next.State=="本地")next.State="已存服务器";
         Stage(name,Format(next));
         if(i<0)Notes.Add(next);else Notes[i]=next;

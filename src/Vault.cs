@@ -21,6 +21,12 @@ internal sealed class Note
     public string ContextRef {get;set;}="";
     public string ContextPart {get;set;}="";
     public bool SharedQuestion {get;set;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public bool FullTurn {get;set;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int Occurrence {get;set;}
+    public int QuoteStart {get;set;}=-1;
+    public int QuoteLength {get;set;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string? QuestionPart {get;set;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public DisplayGap[]? QuoteFormatting {get;set;}
     [JsonIgnore] public bool ContextUnavailable {get;set;}
     public string ChatTitle { get; set; } = "";
     public string ProjectId { get; set; } = "inbox";
@@ -261,13 +267,14 @@ internal sealed partial class Vault : IDisposable
     private static readonly string[] Sections=["摘录原文","我的想法","AI 整理的背景","核心启发","原始问题","附近原文"];
     private static string Format(Note n)
     {
-        // An older client discards unknown YAML keys on save. A v2 marker makes
-        // it skip a reference-bearing note instead of silently losing the link.
-        var doc=new StringBuilder(n.ContextRef==""?"---\nshiju: 1\n":"---\nshiju: 2\n");
-        foreach(var p in JsonSerializer.SerializeToElement(n,Json).EnumerateObject())
+        // Older clients must skip v3 notes, or a save could discard their offsets.
+        var doc=new StringBuilder(n.FullTurn?"---\nshiju: 3\n":n.ContextRef==""?"---\nshiju: 1\n":"---\nshiju: 2\n");
+        var metadata=n;
+        if(n.FullTurn&&n.Title==Note.Short(n.Quote)){metadata=n.Copy();metadata.Title="";}
+        foreach(var p in JsonSerializer.SerializeToElement(metadata,Json).EnumerateObject())
             doc.Append(p.Name).Append(": ").Append(p.Value.GetRawText()).Append('\n');
-        doc.Append("---\n\n# ").Append(Note.Short(n.Title,120)).Append("\n\n");
-        var parts=new[]{n.Quote,n.Thought,n.Background,n.Insight,n.KeepContext&&!n.SharedQuestion?n.Question:"",
+        doc.Append("---\n\n# ").Append(metadata.Title==""?"本轮摘录":Note.Short(metadata.Title,120)).Append("\n\n");
+        var parts=new[]{n.FullTurn?"":n.Quote,n.Thought,n.Background,n.Insight,n.KeepContext&&!n.SharedQuestion&&!n.FullTurn?n.Question:"",
             n.KeepContext&&n.ContextRef==""?n.Context:""};
         for(int i=0;i<parts.Length;i++)
         {
@@ -276,6 +283,7 @@ internal sealed partial class Vault : IDisposable
             doc.Append("<!-- shiju:").Append(i).Append(" -->\n## ").Append(Sections[i]).Append("\n\n").Append(s).Append("\n\n");
         }
         doc.Append("<!-- shiju:end -->\n## 来源\n\n").Append(n.Created.ToString("yyyy-MM-dd HH:mm zzz"));
+        if(n.FullTurn)doc.Append($" · 本轮回复 [{n.QuoteStart}, {n.QuoteStart+n.QuoteLength})");
         if(n.Link!="") doc.Append(" · [打开原聊天](").Append(n.Link).Append(")");
         if(n.ContextRef!="")doc.Append(" · [查看本轮上下文](../").Append(TurnContexts.Key(n.ContextRef)).Append(")");
         return doc.Append('\n').ToString();
@@ -290,11 +298,12 @@ internal sealed partial class Vault : IDisposable
     {
         string doc=text.Replace("\r\n","\n");
         int end=doc.IndexOf("\n---\n",StringComparison.Ordinal);
-        bool shared=doc.StartsWith("---\nshiju: 2\n",StringComparison.Ordinal);
+        bool full=doc.StartsWith("---\nshiju: 3\n",StringComparison.Ordinal);
+        bool shared=full||doc.StartsWith("---\nshiju: 2\n",StringComparison.Ordinal);
         if(end<0||!shared&&!doc.StartsWith("---\nshiju: 1\n",StringComparison.Ordinal)) throw new InvalidDataException();
         var meta=doc[4..end].Split('\n').Select(l=>l.Split(": ",2)).Where(p=>p.Length==2);
         var n=JsonSerializer.Deserialize<Note>("{"+string.Join(',',meta.Select(p=>JsonSerializer.Serialize(p[0])+":"+p[1]))+"}")!;
-        if(n.ContextRef==null||n.ContextPart==null||shared&&n.ContextRef=="")throw new InvalidDataException("缺少共享上下文编号。");
+        if(full!=n.FullTurn||n.ContextRef==null||n.ContextPart==null||shared&&n.ContextRef=="")throw new InvalidDataException("缺少共享上下文编号。");
         if(!Guid.TryParseExact(n.Id,"N",out _)||n.Imports==null||n.Imports.Any(k=>k.Value==null)||n.Links==null||n.Tags==null||n.Title==null) throw new InvalidDataException();
         string[] parts=new string[Sections.Length];
         for(int i=0;i<parts.Length;i++)
@@ -379,7 +388,7 @@ internal sealed partial class Vault : IDisposable
             if(e.FullName.EndsWith(".md",StringComparison.OrdinalIgnoreCase))
             {
                 var text=File.ReadAllText(dest);
-                if(text.Contains("\nContextRef: ",StringComparison.Ordinal)||text.StartsWith("---\nshiju: 2\n",StringComparison.Ordinal))
+                if(text.Contains("\nContextRef: ",StringComparison.Ordinal)||text.StartsWith("---\nshiju: 2\n",StringComparison.Ordinal)||text.StartsWith("---\nshiju: 3\n",StringComparison.Ordinal))
                 {
                     var note=Parse(text,dest);
                     if(note.ContextRef!=""||note.SharedQuestion||note.ContextPart!="")references.Add(note);

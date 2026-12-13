@@ -33,7 +33,7 @@ internal sealed partial class NotebookPage
         var legacy=groups.SelectMany(g=>g).Where(n=>n.ContextRef=="").ToArray();
         var panel=Column(9,Text("同轮上下文",17,Ink,true),
             Text($"当前库有 {groups.Length} 个对话轮次包含多条摘录，{legacy.Length} 条旧摘录仍内嵌原文。计数包含回收站。",14,Main),
-            Text("匹配到同一轮 Codex 对话时，共享原问题和相同片段。每条摘录保留自己的想法和背景。手动追加的 ChatGPT 文字单独保存。",13,Faint));
+            Text("新摘录可按位置共享完整的 Codex 问答。在已有摘录的「来源与上下文」中点「补全本轮问答」可回读原对话。下方合并旧片段只整理库内已有内容。",13,Faint));
         if(legacy.Length!=0)
         {
             var expected=book.SnapshotKey();
@@ -45,7 +45,7 @@ internal sealed partial class NotebookPage
                 if(!await DisplayAlertAsync("合并当前资料库的旧上下文？",
                     viewing!.Label+"\n\n"+sample+(legacy.Length>4?"\n…":"")+
                     $"\n\n将改写 {legacy.Length} 个 Markdown 文件，改为引用本库 .shiju 里的共享上下文。不会重新请求 AI。"+
-                    "请先让其他设备升级到 1.5.1 或更高版本。旧版无法读取新引用。可先在下方导出 ZIP 备份。","确认合并","取消"))return;
+                    "请先让其他设备升级到 1.6.0 或更高版本。旧版无法读取新引用。可先在下方导出 ZIP 备份。","确认合并","取消"))return;
                 await book.ApplyTransfer(legacy.Select(n=>(n.Copy(),book.ProjectName(n.ProjectId))).ToArray(),expected);
                 Show(2);SetStatus($"已为 {legacy.Length} 条旧摘录改用同轮上下文。");
             }));
@@ -162,8 +162,8 @@ internal sealed partial class NotebookPage
         var keepDefault=new CheckBox{Color=Main,IsChecked=cfg.Keep};
         return Box(Column(9,Text("整理偏好",17,Ink,true),Field("Codex 问答范围",rounds),Field("背景提示词",prompt),
             Row(6,thought,Text("参考我的想法"),compact,Text("精简长问答")),
-            Row(6,keepDefault,Text("新建时保留 Codex 问题和附近原文"),limit,Text("字上限",12,Faint)),
-            Text("普通 ChatGPT 只参考原句和手动追加的文字。回溯仅用于已经定位来源的 Codex 摘录。",12,Faint),
+            Row(6,keepDefault,Text("新建时保存完整 Codex 问答"),limit,Text("AI 上下文字数上限",12,Faint)),
+            Text("字数及回溯限制仅作用于 AI 整理。保存本轮完整问答不包括工具记录和推理过程。ChatGPT 只保存手动提供的内容。",12,Faint),
             Act("保存整理偏好",async()=>await Guard(()=>{
                 cfg.Limit=int.Parse((string)limit.SelectedItem!);cfg.Keep=keepDefault.IsChecked;keep.IsChecked=cfg.Keep;
                 cfg.HistoryRounds=Math.Max(0,rounds.SelectedIndex);

@@ -46,7 +46,9 @@ internal sealed partial class NotebookPage
         project.Padding=0;project.FontAttributes=FontAttributes.Bold;project.IsEnabled=!edit;
         body.Children.Add(Split(project,tools,GridLength.Star,GridLength.Auto,6));
         var created=ReadingText(n.Created.ToString("yyyy 年 M 月 d 日  HH:mm")+"   ·   "+n.State,12,false,Faint);
-        if(damaged)body.Children.Add(Text("共享上下文缺失或损坏。请恢复资料库的 .shiju 文件夹，再重新打开。原句仍可复制。",13,Rust,true));
+        if(damaged)body.Children.Add(Text(n.FullTurn&&n.Quote==""
+            ?"共享问答缺失或损坏，无法还原原句。请恢复 .shiju 后重新打开。"
+            :"共享上下文缺失或损坏。请恢复资料库的 .shiju 文件夹，再重新打开。原句仍可复制。",13,Rust,true));
 
         Entry? title=null,tags=null,projectName=null;
         TextEditor? thought=null,context=null,background=null,insight=null;
@@ -81,9 +83,12 @@ internal sealed partial class NotebookPage
             }
         }
 
-        var quote=Box(Column(8,ReadingText(n.Quote,17,true),
-            Split(Text("摘录原文",12,Faint),SmallRun("复制",()=>Clipboard.Default.SetTextAsync(n.Quote)),GridLength.Star,GridLength.Auto)),Mint,17);
-        quote.StrokeThickness=0;body.Children.Add(quote);
+        if(n.Quote!="")
+        {
+            var quote=Box(Column(8,ReadingText(n.Quote,17,true),
+                Split(Text("摘录原文",12,Faint),SmallRun("复制",()=>Clipboard.Default.SetTextAsync(n.Quote)),GridLength.Star,GridLength.Auto)),Mint,17);
+            quote.StrokeThickness=0;body.Children.Add(quote);
+        }
 
         void DetailSection(string label,string text)
         {
@@ -188,6 +193,12 @@ internal sealed partial class NotebookPage
             var savedContext=ReadOnly(n.Context,14);savedContext.Margin=new Thickness(4,8);
             body.Children.Add(DetailFold("查看已保存的补充上下文",savedContext));
         }
+        else if(n.SourceKind=="codex"&&n.KeepContext&&n.FullTurn)
+        {
+            if(!n.ContextUnavailable&&n.Context!="")body.Children.Add(TurnReader(n));
+            else if(!n.ContextUnavailable)body.Children.Add(Text("本轮问答为空，请重新补全本轮问答。",13,Rust));
+            else if(n.Quote!="")body.Children.Add(Text("共享问答缺失或损坏，无法显示完整上下文。请恢复 .shiju 后重新打开。",13,Rust));
+        }
         else if(n.KeepContext&&(n.Question!=""||n.Context!=""))
         {
             View original=n.SourceKind=="chatgpt"?ReadOnly(n.Context,14):Column(8,
@@ -196,8 +207,11 @@ internal sealed partial class NotebookPage
             original.Margin=new Thickness(4,8);
             body.Children.Add(DetailFold(n.SourceKind=="chatgpt"?"查看手动追加的上下文":"查看原始问答片段",original));
         }
+        if(!edit&&!damaged&&!n.Deleted&&n.State!="整理中"&&n.KeepContext&&n.SourceKind=="codex"&&
+            !n.FullTurn&&n.ThreadId!=""&&n.TurnId!=""&&n.ItemId!="")
+            body.Children.Add(SmallRun("补全本轮问答",()=>UpgradeTurn(n),true));
 
-        if(!edit)RelatedAndTrash(n,body);
+        if(!edit)DeferredRelated(n,body);
         return body;
     }
 

@@ -38,7 +38,8 @@ internal static class Transfer
         if(a.Thought!=b.Thought)list.Add("个人想法");
         if(a.Title!=b.Title)list.Add("标题");
         if(a.Insight!=b.Insight||a.Background!=b.Background)list.Add("AI 整理");
-        if(a.KeepContext!=b.KeepContext||a.Question!=b.Question||a.Context!=b.Context)list.Add("上下文");
+        if(a.KeepContext!=b.KeepContext||a.Question!=b.Question||a.Context!=b.Context||a.FullTurn!=b.FullTurn||
+            a.FullTurn&&(a.QuoteStart!=b.QuoteStart||a.QuoteLength!=b.QuoteLength||a.Occurrence!=b.Occurrence))list.Add("上下文");
         if(a.SourceKind!=b.SourceKind||a.Origin!=b.Origin||a.ThreadId!=b.ThreadId||a.TurnId!=b.TurnId||
            a.ItemId!=b.ItemId||a.ChatUri!=b.ChatUri||a.ChatTitle!=b.ChatTitle)list.Add("来源");
         if(!a.Links.ToHashSet().SetEquals(b.Links))list.Add("手动关联");
@@ -74,7 +75,8 @@ internal static class Transfer
             if(dst==null&&key!="")
             {
                 var candidates=threads[key].Where(n=>Normalize(n.Quote)==Normalize(src.Quote)&&
-                    (src.ItemId==""||n.ItemId==""||n.ItemId==src.ItemId)).ToArray();
+                    (src.ItemId==""||n.ItemId==""||n.ItemId==src.ItemId)&&
+                    (!src.FullTurn||!n.FullTurn||src.TurnId==n.TurnId&&src.Occurrence==n.Occurrence&&src.QuoteStart==n.QuoteStart)).ToArray();
                 if(candidates.Length==1&&!reserved.Contains(candidates[0].Id))
                 {dst=candidates[0];inferred=true;}
                 else ambiguous=candidates.Length>0;
@@ -132,7 +134,7 @@ internal static class Transfer
             static bool Loses(string old,string incoming)=>old!=""&&old!=incoming;
             if(Loses(dst.Thought,src.Thought)||Loses(dst.Title,src.Title)||Loses(dst.Background,src.Background)||
                 Loses(dst.Insight,src.Insight)||Loses(dst.Question,src.Question)||Loses(dst.Context,src.Context)||
-                src.KeepContext!=dst.KeepContext||diff.Contains("来源"))
+                src.KeepContext!=dst.KeepContext||diff.Contains("来源")||dst.FullTurn&&diff.Contains("上下文"))
                 Row("来源变化可能替换现有内容",true,"暂不处理","采用来源","合并","保留目标","保留两条");
             else Row("来源新增内容，保留目标标签、星标与关系",false,"更新","暂不处理","保留目标","保留两条");
         }
@@ -198,7 +200,7 @@ internal sealed class TransferPlan
                         if(n.Title=="")n.Title=a.Title;
                         if(n.Insight=="")n.Insight=a.Insight;
                         if(n.Background=="")n.Background=a.Background;
-                        if(n.KeepContext&&a.KeepContext)
+                        if(n.KeepContext&&a.KeepContext&&!n.FullTurn&&!a.FullTurn)
                         {
                             if(n.Question=="")n.Question=a.Question;
                             if(n.Context=="")n.Context=a.Context;

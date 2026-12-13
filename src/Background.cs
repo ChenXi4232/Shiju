@@ -15,7 +15,7 @@ internal sealed record BackgroundPolicy(int Rounds,string Instruction,bool UseTh
 }
 
 internal sealed record PastTurn(string Question,string Answer);
-internal sealed record ReadWindow(int Rounds=0,string Turn="",string Item="",bool Compact=true)
+internal sealed record ReadWindow(int Rounds=0,string Turn="",string Item="",bool Compact=true,bool Full=false,int Occurrence=0)
 {
     public bool Anchored=>Turn!=""&&Item!="";
     public bool Includes(string turn,string item)=>!Anchored||Turn==turn&&Item==item;
@@ -71,12 +71,32 @@ internal static class Background
         int per=earlier.Length==0?0:budget*2/5/earlier.Length;
         var history=earlier.Select(t=>Pair(t.Question,t.Answer,per,policy.Compact)).Where(p=>p.Question!=""&&p.Answer!="").ToArray();
         int remain=budget-history.Sum(p=>p.Question.Length+p.Answer.Length);
-        string question=Clip(Clean(ConversationText.Question(hit?.Question??n.Question),policy.Compact),remain/3);
+        string sourceQuestion=n.FullTurn
+            ? (hit!=null&&!string.IsNullOrEmpty(hit.FullQuestion)?hit.FullQuestion:n.Question)
+            : hit?.Question??n.Question;
+        string question=Clip(Clean(ConversationText.Question(sourceQuestion),policy.Compact),remain/3);
         remain-=question.Length;
-        string nearby=Clean(hit?.Nearby??n.Context,policy.Compact),lead=Clean(hit?.Opening??"",policy.Compact);
+        string sourceAnswer=n.FullTurn
+            ? (hit!=null&&!string.IsNullOrEmpty(hit.FullAnswer)?hit.FullAnswer:n.Context)
+            : hit?.Nearby??n.Context;
+        int target=n.FullTurn&&hit is not null&&hit.Start>=0?hit.Start:n.QuoteStart;
+        int expected=n.FullTurn?target:-1;
+        if(n.FullTurn&&sourceAnswer.Length>remain&&target>=0&&target<sourceAnswer.Length&&remain>0)
+        {
+            int sliceStart=Math.Min(Math.Max(0,target-(int)(remain*0.65)),sourceAnswer.Length-remain);
+            expected=target-sliceStart;
+            sourceAnswer=Codex.Slice(sourceAnswer,target,remain,0.65);
+        }
+        string nearby=Clean(sourceAnswer,policy.Compact),lead=n.FullTurn?"":Clean(hit?.Opening??"",policy.Compact);
         if(nearby.StartsWith(lead,StringComparison.Ordinal)||lead.Length<20)lead="";
         if(lead!="")lead=Clip(lead,remain/4)+"\n…\n";
-        int pos=Codex.Positions(nearby,n.Quote).FirstOrDefault(-1);
+        var ranges=Codex.QuoteRanges(nearby,n.Quote).ToArray();
+        int pos;
+        if(ranges.Length==0)pos=-1;
+        else if(n.FullTurn&&expected>=0)pos=ranges.OrderBy(r=>Math.Abs(r.Start-expected)).First().Start;
+        else if(hit is not null&&ranges.Length>hit.Occurrence)pos=ranges[Math.Max(0,hit.Occurrence)].Start;
+        else if(hit is not null)pos=ranges.OrderBy(r=>Math.Abs(r.Start-nearby.Length/3)).First().Start;
+        else pos=ranges.Skip(Math.Max(0,n.Occurrence)).Select(r=>r.Start).FirstOrDefault(-1);
         var reply=lead+(pos<0?Clip(nearby,remain-lead.Length):Codex.Slice(nearby,pos,remain-lead.Length,0.65));
         string status=fallback?"未能回读原对话，仅使用卡片已保存的片段。":
             (hit==null&&question==""&&reply=="")?"没有已确认的对话片段。":
@@ -86,11 +106,11 @@ internal static class Background
     public static async Task<Evidence> Resolve(Note n,BackgroundPolicy policy,RemoteProfile? remote,SourceHit? cached,Action<SourceHit>? remember=null)
     {
         if(!n.KeepContext||n.SourceKind=="chatgpt")return Build(n,policy,null);
-        if(cached!=null&&cached.Item==n.ItemId&&cached.Turn==n.TurnId&&cached.Requested>=policy.Rounds)
+        if(cached!=null&&cached.Item==n.ItemId&&cached.Turn==n.TurnId&&cached.Occurrence==n.Occurrence&&cached.Requested>=policy.Rounds)
             return Build(n,policy,cached);
         if(n.TurnId==""||n.ItemId==""||n.ThreadId=="")return Build(n,policy,null,true);
         // Never use a different thread, a newer answer or an arbitrary quote match for an existing note.
-        var request=new ReadWindow(policy.Rounds,n.TurnId,n.ItemId,policy.Compact);
+        var request=new ReadWindow(policy.Rounds,n.TurnId,n.ItemId,policy.Compact,false,n.Occurrence);
         if(n.Origin!=""&&(!RemoteProfile.ValidAlias(n.Origin)||!n.Origin.Equals(remote?.Alias,StringComparison.OrdinalIgnoreCase)))return Build(n,policy,null,true);
         try
         {

@@ -44,7 +44,7 @@ class _Server:
 
     def init(self):
         self.call("initialize", {"clientInfo": {"name": "shiju_remote",
-                                                  "title": "Shiju", "version": "1.5.1"}})
+                                                  "title": "Shiju", "version": "1.6.0"}})
         self.p.stdin.write('{"method":"initialized"}\n')
         self.p.stdin.flush()
 
@@ -75,7 +75,7 @@ def _norm(s):
     return "".join(c for c in s if not c.isspace() and c not in "*_~#>[]`\u200b")
 
 
-def _positions(text, quote):
+def _quote_ranges(text, quote):
     key = _norm(quote)
     if not key:
         return
@@ -90,8 +90,19 @@ def _positions(text, quote):
         at = hay.find(key, at)
         if at < 0:
             break
-        yield mapping[at]
+        start = mapping[at]
+        end = mapping[at + len(key) - 1] + 1
+        yield start, end - start
         at += len(key)
+
+
+def _utf16_len(text):
+    return len(text.encode("utf-16-le")) // 2
+
+
+def _positions(text, quote):
+    for start, _ in _quote_ranges(text, quote):
+        yield start
 
 
 def _slice(s, pos, maximum):
@@ -145,11 +156,31 @@ def _brief(raw, budget, compact=True):
     return text[:head]+"…"+text[len(text)-(budget-1-head):]
 
 
-def _read_turn(turn, hits, req, limit, rounds):
+def _read_turn(turn, hits, req, limit, rounds, full_turns):
     # Pages arrive newest first. Append this pair only to matches from *newer* turns.
     existing = len(hits)
     tid = _text(turn, "id")
     question = prior_question = final = ""
+    user_parts, answer_parts = [], []
+    for item in turn.get("items") or []:
+        if not isinstance(item, dict):
+            continue
+        kind = _text(item, "type")
+        if kind == "userMessage":
+            part = _message_text(item)
+            if part:
+                user_parts.append(part)
+        elif kind in ("agentMessage", "plan"):
+            phase, raw = _text(item, "phase"), _text(item, "text")
+            if raw and (kind == "plan" or phase in ("", "final_answer", "commentary")):
+                answer_parts.append((_text(item, "id"), _answer(raw).strip(), item.get("completedAtMs") or item.get("startedAtMs")))
+    full_question = "\n\n".join(user_parts)
+    answer_parts = [part for part in answer_parts if part[1]]
+    full_answer = "\n\n".join(part[1] for part in answer_parts)
+    segment_offsets, offset = {}, 0
+    for iid, text, _ in answer_parts:
+        segment_offsets.setdefault(iid, offset)
+        offset += _utf16_len(text) + 2
     for item in turn.get("items") or []:
         if not isinstance(item, dict):
             continue
@@ -162,20 +193,36 @@ def _read_turn(turn, hits, req, limit, rounds):
         raw = _text(item, "text")
         if not raw:
             continue
-        if kind == "plan" or _text(item, "phase") in ("","final_answer"):
+        phase = _text(item, "phase")
+        if kind != "plan" and phase not in ("", "final_answer", "commentary"):
+            continue
+        if kind != "plan" and phase in ("", "final_answer"):
             final, prior_question = raw, question
         iid = _text(item, "id")
         if req.get("turn") and (tid != req["turn"] or iid != req.get("item")):
             continue
         if len(hits) >= 12:
             continue
-        for pos in _positions(raw, req["quote"]):
+        cleaned = _answer(raw).strip()
+        occurrence = 0
+        for pos, length in _quote_ranges(cleaned, req["quote"]):
+            current_occurrence = occurrence
+            occurrence += 1
+            if req.get("turn") and current_occurrence != max(0, int(req.get("occurrence", 0))):
+                continue
             q = _brief(question, limit//3, req.get("compact", True))
             tm = item.get("completedAtMs") or item.get("startedAtMs")
-            hits.append(dict(turn=tid, item=iid, question=q,
-                             nearby=_answer(_slice(raw,pos,limit-len(q))),
-                             opening=_answer(raw)[:min(560,limit//4)],
-                             previous=[],replyMs=tm if type(tm) is int else None))
+            hit = dict(turn=tid, item=iid, question=q,
+                       nearby=_slice(cleaned,pos,limit-len(q)),
+                       opening=cleaned[:min(560,limit//4)],
+                       previous=[],replyMs=tm if type(tm) is int else None,
+                       occurrence=current_occurrence)
+            if req.get("full"):
+                if tid not in full_turns:
+                    full_turns[tid] = dict(question=full_question, answer=full_answer)
+                hit.update(start=(segment_offsets.get(iid, -1) + _utf16_len(cleaned[:pos])) if iid in segment_offsets else -1,
+                           length=_utf16_len(cleaned[pos:pos+length]))
+            hits.append(hit)
             if len(hits) >= 12 or req.get("turn"):
                 break
     if not existing or not rounds or not prior_question or not final or turn.get("status") in ("failed","interrupted","inProgress"):
@@ -208,6 +255,7 @@ def source_request(req):
             limit = max(1500, min(12000, int(req.get("limit", 4000))))
             pages = max(1, min(40, int(req.get("pages", 5))))
             rounds = max(0, min(10, int(req.get("rounds",0))))
+            occurrence = max(0, min(10000, int(req.get("occurrence", 0))))
         except Exception:
             raise ValueError("查询范围无效。")
 
@@ -236,7 +284,7 @@ def source_request(req):
         if not isinstance(t, dict):
             t = {}
         title = _text(t, "name") or "Codex 对话"
-        hits, cursor = [], None
+        hits, cursor, full_turns = [], None, {}
         for _ in range(pages):
             page = server.call("thread/turns/list", {
                 "threadId": str(thread), "cursor": cursor,
@@ -244,10 +292,10 @@ def source_request(req):
             for turn in _items(page):
                 if not isinstance(turn, dict):
                     continue
-                _read_turn(turn,hits,req,limit,rounds)
+                _read_turn(turn,hits,req,limit,rounds,full_turns)
             cursor = _text(page, "nextCursor")
             if not cursor or len(hits) >= 12 or (req.get("turn") and hits and len(hits[0]["previous"]) >= rounds):
                 break
-        return {"title": title, "cwd": _text(t, "cwd"), "more": bool(cursor), "hits": hits}
+        return {"title": title, "cwd": _text(t, "cwd"), "more": bool(cursor), "hits": hits, "fullTurns": full_turns}
     finally:
         server.close()
