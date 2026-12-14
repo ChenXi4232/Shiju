@@ -7,25 +7,7 @@ namespace Shiju;
 internal sealed partial class NotebookPage
 {
     readonly List<Shelf> additional=[];
-    View Guide()
-    {
-        var hide=new CheckBox{IsChecked=cfg.HideGuide,Color=Main};
-        var content=Column(18,Text("从一句话开始",27,Main,true),
-            Text("保存原句和当时的想法，之后再补背景、按项目整理。",15,Faint),
-            Box(Column(8,Text("01    直接摘录或追加上下文",17,Main,true),
-                Text("选中文字后按 "+ShortcutLabel(cfg.Hotkey)+"，或在「新摘录」中粘贴。普通 ChatGPT 的背景由你追加，可分次粘贴前面的提问和回答。填入同一私人对话链接，方便以后归组。")),Mint),
-            Box(Column(8,Text("02    选择对话所在的位置",17,Main,true),
-                Text("本机对话默认存本机。远程 Codex 请先到「存储与同步」添加 SSH 位置，再选择对应服务器。保存前可以看到实际目标。")),Linen),
-            Box(Column(8,Text("03    需要集中整理时再指定资料库",17,Main,true),
-                Text("指定库只改变新摘录的去向。迁移或单向同步旧笔记要另行预览和确认。同步不调用 AI。整理服务与自动整理请在「设置」中单独选择。")),Linen),
-            Row(7,hide,Text("不再自动显示，可在「设置」中重新打开",13,Faint)),
-            Run("开始使用",()=>{
-                if(hide.IsChecked!=cfg.HideGuide){cfg.HideGuide=hide.IsChecked;cfg.Save();}
-                Show(0);return Task.CompletedTask;
-            },true));
-        content.Padding=30;content.MaximumWidthRequest=800;
-        return new ScrollView{Content=content};
-    }
+
     View ContextStorage(Vault book)
     {
         var groups=book.Notes.Where(TurnContexts.Eligible).GroupBy(n=>(n.Origin,n.ThreadId,n.TurnId))
@@ -148,29 +130,6 @@ internal sealed partial class NotebookPage
         if(current!=null)layout.Children.Add(ContextStorage(current));
         layout.Children.Add(BackupPane());
         return new ScrollView{Content=layout};
-    }
-
-    View ContextSettings()
-    {
-        var rounds=Pick("回溯",Enumerable.Range(0,11).Select(i=>i==0?"仅所在轮":$"向前 {i} 轮").ToArray());
-        rounds.SelectedIndex=Math.Clamp(cfg.HistoryRounds,0,10);
-        var prompt=Area("背景整理提示词",130,cfg.BackgroundPrompt);
-        var thought=new CheckBox{Color=Main,IsChecked=cfg.UseThought};
-        var compact=new CheckBox{Color=Main,IsChecked=cfg.Compact};
-        var limit=Pick("上下文长度","1500","3000","6000","12000");
-        limit.SelectedIndex=Math.Max(0,Array.IndexOf(new[]{1500,3000,6000,12000},cfg.Limit));
-        var keepDefault=new CheckBox{Color=Main,IsChecked=cfg.Keep};
-        return Box(Column(9,Text("整理偏好",17,Ink,true),Field("Codex 问答范围",rounds),Field("背景提示词",prompt),
-            Row(6,thought,Text("参考我的想法"),compact,Text("精简长问答")),
-            Row(6,keepDefault,Text("新建时保存完整 Codex 问答"),limit,Text("AI 上下文字数上限",12,Faint)),
-            Text("字数及回溯限制仅作用于 AI 整理。保存本轮完整问答不包括工具记录和推理过程。ChatGPT 只保存手动提供的内容。",12,Faint),
-            Act("保存整理偏好",async()=>await Guard(()=>{
-                cfg.Limit=int.Parse((string)limit.SelectedItem!);cfg.Keep=keepDefault.IsChecked;keep.IsChecked=cfg.Keep;
-                cfg.HistoryRounds=Math.Max(0,rounds.SelectedIndex);
-                cfg.BackgroundPrompt=string.IsNullOrWhiteSpace(prompt.Text)?BackgroundPolicy.DefaultPrompt:prompt.Text;
-                cfg.UseThought=thought.IsChecked;cfg.Compact=compact.IsChecked;cfg.Save();
-                SetStatus("已保存整理偏好。");return Task.CompletedTask;
-            }))));
     }
 
     async Task Review(Shelf from,Shelf to,bool migration)

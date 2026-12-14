@@ -50,6 +50,11 @@ internal sealed partial class NotebookPage : ContentPage
             nav.Children.Add(tabs[i]);
         }
         library.WidthRequest=245;
+#if WINDOWS
+        // WinUI renders Picker.Title as a second label above the control.
+        library.Title="";
+        SemanticProperties.SetDescription(library,"选择要查看的资料库");
+#endif
         library.ItemDisplayBinding=new Binding(nameof(Shelf.Label));
         toolbar=Split(Row(22,brand,nav),Row(7,library,Run("打开",async()=>await OpenForReading())),GridLength.Star,GridLength.Auto);
         toolbar.Padding=new Thickness(22,14);
@@ -187,17 +192,32 @@ internal sealed partial class NotebookPage : ContentPage
     }
     static Picker Pick(string cue,params string[] choices)=>new(){Title=cue,ItemsSource=choices,SelectedIndex=choices.Length>0?0:-1,
         FontSize=14,TextColor=Ink,TitleColor=Faint,BackgroundColor=Linen,MinimumHeightRequest=40};
-    static Button Act(string text,Action action,bool primary=false)
+    static Picker LabeledPicker(string name,params string[] choices)
     {
-        var b=new Button{Text=text,FontSize=14,CornerRadius=9,Padding=new Thickness(14,8),HeightRequest=40,
-            BackgroundColor=primary?Main:Linen,TextColor=primary?OnMain:Main};
-        b.BorderColor=Colors.Transparent;b.BorderWidth=0;
+        var picker=Pick(name,choices);
 #if WINDOWS
-        b.HandlerChanged+=(_,_)=>{
-            if(b.Handler?.PlatformView is Microsoft.UI.Xaml.Controls.Button native)
-                native.BorderThickness=new Microsoft.UI.Xaml.Thickness(0);
+        picker.Title="";
+#endif
+        SemanticProperties.SetDescription(picker,name);
+        return picker;
+    }
+    static CheckBox Check(bool initial=false)
+    {
+        var check=new CheckBox{Color=Main,IsChecked=initial,VerticalOptions=LayoutOptions.Center};
+#if WINDOWS
+        // Standalone WinUI checkboxes reserve space for an unused inline caption.
+        check.WidthRequest=42;check.MinimumWidthRequest=0;
+        check.HandlerChanged+=(_,_)=>{
+            if(check.Handler?.PlatformView is Microsoft.UI.Xaml.Controls.CheckBox native)native.MinWidth=0;
         };
 #endif
+        return check;
+    }
+    static Button Act(string text,Action action,bool primary=false)
+    {
+        var b=new ActionButton{Text=text,FontSize=14,CornerRadius=9,Padding=new Thickness(14,8),HeightRequest=40,
+            BackgroundColor=primary?Main:Linen,TextColor=primary?OnMain:Main};
+        b.BorderColor=Colors.Transparent;b.BorderWidth=0;
         b.Clicked+=(_,_)=>action();
         return b;
     }

@@ -87,8 +87,10 @@ internal sealed partial class NotebookPage
             // The topmost child owns the full hit rectangle and keyboard activation. An
             // almost invisible native button avoids its opaque rollover theme obscuring the
             // label on WinUI, while staying above UIKit's hit-test alpha threshold.
-            Hit=SmallButton("",select);
-            Hit.HeightRequest=-1;Hit.Padding=0;Hit.Opacity=.025;Hit.ZIndex=1;
+            // The frame already paints hover, pressed, focus and selection states.
+            Hit=new Button{BackgroundColor=Colors.Transparent,BorderWidth=0,MinimumWidthRequest=0,
+                MinimumHeightRequest=0,Padding=0,Opacity=.025,ZIndex=1};
+            Hit.Clicked+=(_,_)=>select();
             Hit.VerticalOptions=Hit.HorizontalOptions=LayoutOptions.Fill;
             SemanticProperties.SetDescription(Hit,name);
             content.InputTransparent=true;

@@ -1,19 +1,29 @@
-# 拾句 · Shiju 1.6.0
+# 拾句 · Shiju 1.6.1
 
 从 Codex 或 ChatGPT 桌面应用摘录原句，补上想法和对话背景。笔记用明文 Markdown 保存到本机或 SSH 服务器。整理服务可用 ChatGPT OAuth、Codex CLI，也可关闭。
 
 [GitHub Actions 构建与下载](docs/ACTIONS.zh-CN.md) · [桌面使用说明](Desktop/README.md) · [数据迁移与冲突](docs/SYNC.zh-CN.md) · [SSH 远程资料库](docs/SSH.zh-CN.md) · [隐私](docs/PRIVACY.zh-CN.md) · [资料格式](docs/FORMAT.md) · [路线与备用方案](docs/PLAN.zh-CN.md) · [English](README.en.md)
 
+## 先预览，再替换背景
+
+在摘录详情点击「预览新背景」，对照原句、原背景和新草稿。点「查看发送内容」，可以先核对模型会收到的提示词和摘录资料。读取材料不调用模型。点击「试用推荐词」可让模型着重交代什么情况引出了这句话，只对这次预览生效。
+
+每次点击「生成预览」并发起请求都会使用模型额度。结果可以直接改，满意后点「仅替换背景」才会写回笔记。取消会保留原背景。要把新写法用于以后整理，请到「设置 → 背景与上下文」选择「试用推荐词」，再点「保存整理偏好」。
+
+![拾句 1.6.1 的背景预览，使用示例摘录](docs/preview-1.6.1.png)
+
+从[设置](docs/settings-1.6.1.png)侧栏可分别打开「通用」「AI 整理」「背景与上下文」「关于拾句」。点击侧栏下方的[新手指引](docs/guide-1.6.1.png)，可以切换同轮摘录示例，了解原文高亮、个人想法和 AI 背景的区别。
+
 ## 安装与升级
 
 - **Windows 安装版**请从托盘退出旧版，运行 `ShijuSetup.exe`。卸载可从 Windows「已安装的应用」、开始菜单「卸载拾句」或安装目录的 `Uninstall.exe` 进入。升级时保留原有设置和笔记。
-- **Windows 便携版**将 `Shiju-Desktop-win-x64-1.6.0.zip` 完整解压到新目录，顶层只有 `Shiju.exe` 与 `app`。双击前者启动。要移除时从托盘退出，再打开 `app/移除便携版.exe`。清理后工具自身会保留。旧版便携包请按[移除说明](Desktop/README.md)处理。
-- **macOS** 将本仓库完整推送到 GitHub 默认分支，在 Actions → Build Shiju desktop → Artifacts 选择通用测试包 DMG 或 PKG。Mac 使用临时签名，未正式签名或公证，系统可能阻止打开。也可在配置好 MAUI 和 Xcode 的 Mac 上执行 `bash build-mac.sh`。详见[完整步骤](docs/ACTIONS.zh-CN.md)。
+- **Windows 便携版**将 `Shiju-Desktop-win-x64-1.6.1.zip` 完整解压到新目录，顶层只有 `Shiju.exe` 与 `app`。双击前者启动。要移除时从托盘退出，再打开 `app/移除便携版.exe`。清理后工具自身会保留。旧版便携包请按[移除说明](Desktop/README.md)处理。
+- **macOS** 可在配置好 MAUI 和 Xcode 的 Mac 上执行 `bash build-mac.sh`。也可将源码推送到 GitHub 默认分支，在 macOS 构建成功后从 Actions → Build Shiju desktop → Artifacts 下载 DMG 或 PKG。测试包使用临时签名，未经 Apple 公证，系统可能阻止打开。详见[完整步骤](docs/ACTIONS.zh-CN.md)。
 - **完整问答和摘录高亮**。勾选保存本轮完整问答并定位到 Codex 原句，拾句就会保存这轮的用户输入和可见回复。匹配同一份回复的摘录只保存位置和各自的笔记属性。详情里点击「展开本轮问答」查看高亮。旧的已定位片段可点击「补全本轮问答」，确认后再写入。普通 ChatGPT 仍由用户手动追加上下文。
 - **升级须知**。使用同一资料库的设备应全部升级到 1.6.0 或更高版本。旧客户端会跳过采用位置引用的卡片。使用程序内置的 ZIP 备份与同步，或连同隐藏的 `.shiju` 一起复制。单独的 v3 Markdown 无法还原完整原句。打开旧库不会自动改写笔记。
-- **桌面交互**。左侧分类整行可点击，悬停与按下有颜色反馈。Windows 快捷键 Ctrl + F 搜索、Ctrl + N 新建摘录。切换分类时优先更新列表，按需加载完整问答。
+- **桌面交互**。左侧分类整行可点击，「设置」「存储与同步」「展开本轮问答」等按钮在悬停与按下时有颜色反馈。Windows 快捷键 Ctrl + F 搜索、Ctrl + N 新建摘录。切换分类时优先更新列表，按需加载完整问答。
 
-![拾句 1.6.0 的本轮问答与多条摘录高亮，使用虚构样本](docs/turn-1.6.0.png)
+[查看同轮多条摘录的高亮示例](docs/turn-1.6.0.png)
 
 ## 最短使用路径
 

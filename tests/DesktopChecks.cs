@@ -187,9 +187,32 @@ internal sealed partial class NotebookPage
         {
             await Task.Delay(200);
             await SaveBrowserImage("library.png");
-            var panel=(VerticalStackLayout)reader.Content!;
-            var expand=panel.Children.OfType<VerticalStackLayout>().SelectMany(x=>x.Children)
-                .OfType<Grid>().SelectMany(x=>x.Children).OfType<Button>().First(b=>b.Text=="展开本轮问答");
+            var actions=Descendants(browser).OfType<ActionButton>().ToArray();
+            var expand=actions.Single(x=>x.Text=="展开本轮问答");
+            foreach(var name in new[]{"设置","存储与同步","展开本轮问答"})
+            {
+                var button=actions.First(x=>x.Text==name);
+                var original=button.BackgroundColor;
+                button.Point(true);
+                var hover=button.BackgroundColor;
+                if(original.Equals(hover))throw new Exception("hover "+name);
+                ((Microsoft.Maui.IButton)button).Pressed();
+                if(hover.Equals(button.BackgroundColor))throw new Exception("press "+name);
+                ((Microsoft.Maui.IButton)button).Released();
+                button.Point(false);
+                if(!original.Equals(button.BackgroundColor))throw new Exception("leave "+name);
+                button.IsEnabled=false;button.Point(true);
+                if(!original.Equals(button.BackgroundColor))throw new Exception("disabled "+name);
+                button.IsEnabled=true;
+            }
+            var sample=actions.First(x=>x.Text=="存储与同步");
+            var native=(Microsoft.UI.Xaml.Controls.Button)sample.Handler!.PlatformView!;
+            sample.Point(true);
+            Microsoft.UI.Xaml.VisualStateManager.GoToState(native,"PointerOver",false);
+            await Task.Delay(160);
+            await SaveBrowserImage("hover.png");
+            Microsoft.UI.Xaml.VisualStateManager.GoToState(native,"Normal",false);
+            sample.Point(false);
             ((Microsoft.Maui.IButton)expand).Clicked();
             await Task.Delay(160);
             await reader.ScrollToAsync(expand,ScrollToPosition.Center,false);
@@ -209,13 +232,133 @@ internal sealed partial class NotebookPage
         Filter("trash");if(selected!=first.Id||counter.Text!="1 条")throw new Exception("trash");
         moved.Deleted=false;book.Save(moved);
         ResetFilter();SelectNote(first.Id);if(counter.Text!="5 条"||selected!=first.Id)throw new Exception("restore");
+        await CheckPreview(book.Notes.Single(n=>n.Id==first.Id));
+    }
+    static IEnumerable<Element> Descendants(Element root)
+    {
+        yield return root;
+        if(root is Microsoft.Maui.IVisualTreeElement visual)
+            foreach(var child in visual.GetVisualChildren().OfType<Element>())
+                foreach(var element in Descendants(child))yield return element;
+    }
+    static T Part<T>(Element parent,string id) where T:Element=>
+        Descendants(parent).OfType<T>().Single(v=>v.AutomationId==id);
+    static void Click(Button button)=>((Microsoft.Maui.IButton)button).Clicked();
+    static bool RenderCheck=>Environment.GetEnvironmentVariable("SHIJU_CHECK_RENDER")=="1";
+    async Task CheckPage(string name,View? view=null)
+    {
+#if WINDOWS
+        if(RenderCheck){await Task.Delay(245);await SaveBrowserImage(name+".png",view);}
+#else
+        await Task.CompletedTask;
+#endif
+    }
+    async Task CheckPreferences()
+    {
+        library.ItemsSource=new[]{new Shelf("研究笔记")};
+        library.SelectedIndex=0;
+        SetStatus("本机资料库    ·    0 条摘录");
+        await CheckPage("settings");
+        SelectSettingsSection(1);await CheckPage("settings-ai");
+        SelectSettingsSection(2);await CheckPage("settings-context");
+        var editor=Descendants(surface).OfType<Editor>().Single();
+        string original=cfg.BackgroundPrompt;
+        Click(Descendants(surface).OfType<Button>().Single(b=>b.Text=="试用推荐词"));
+        if(!editor.Text.StartsWith("为摘录")||cfg.BackgroundPrompt!=original)throw new Exception("trial prompt");
+        editor.Text="上下文草稿";
+        SelectSettingsSection(3);SelectSettingsSection(2);
+        if(!Descendants(surface).Contains(editor)||editor.Text!="上下文草稿")throw new Exception("settings draft");
+        SelectSettingsSection(0);
+        SetStatus("本机资料库    ·    0 条摘录");
+        Show(4);await CheckPage("guide");
+        Click(Part<Button>(surface,"GuideNext"));await CheckPage("guide-turn");
+        Click(Part<Button>(surface,"GuideExample"));
+        if(!Descendants(surface).OfType<Label>().Any(x=>x.Text=="当前摘录  1 / 2"))throw new Exception("guide example");
+        Click(Part<Button>(surface,"GuideStep3"));await CheckPage("guide-preview");
+        Click(Part<Button>(surface,"GuideStep4"));await CheckPage("guide-storage");
+        Click(Part<Button>(surface,"GuideNext"));
+        if(activeTab!=0)throw new Exception("guide exit");
+        RebuildShelves();
+    }
+    async Task CheckPreview(Note original)
+    {
+        var mock=new PlanApiChecks.Mock{Reply="""{"models":[{"slug":"sample","visibility":"list","supported_reasoning_efforts":["low"]}]}"""};
+        var fake=new PlanAccount{Client="test",Subject="sample",Access="synthetic-access",Scope=Authorization.Permission,Expires=DateTimeOffset.UtcNow.ToUnixTimeSeconds()+3600};
+        using var http=new System.Net.Http.HttpClient(mock);
+        PlanLogin.UseFixture(PlanAccounts.Empty().Replace(fake),http);
+        cfg.Service=Ai.Chat;cfg.AutoAccount=fake.Key;cfg.ChatAuto=true;cfg.UseThought=false;
+        await Ai.Discover(Ai.Chat);
+        int calls=mock.Calls;
+        const string background="加入新模块后，模型的得分提高了，参数量也随之增加。只和原模型比较，还分不清增益来自新结构，还是更大的模型本身就有优势。";
+        var raw=JsonSerializer.Serialize(new{background});
+        mock.Reply="data: "+JsonSerializer.Serialize(new{type="response.completed",response=new{status="completed",usage=new{total_tokens=312},
+            output=new[]{new{type="message",content=new[]{new{type="output_text",text=raw}}}}}})+"\n\n";
+        var edit=original.Copy();
+        var saved=BackgroundPolicy.From(cfg);
+        var before=edit.Background;
+        host.IsEnabled=false;
+        try
+        {
+            if(await CheckBackgroundPreview(edit,sheet=>{
+                Click(Part<Button>(sheet,"PreviewCancel"));
+                return Task.CompletedTask;
+            })||edit.Background!=before||mock.Calls!=calls)throw new Exception("cancel preview");
+            bool ok=await CheckBackgroundPreview(edit,async sheet=>{
+                var material=Part<Editor>(sheet,"PreviewPayload");
+                var output=Part<Editor>(sheet,"PreviewResult");
+                var thought=Part<CheckBox>(sheet,"PreviewThought");
+                var generate=Part<Button>(sheet,"PreviewGenerate");
+                var apply=Part<Button>(sheet,"PreviewApply");
+                var rounds=Part<Picker>(sheet,"PreviewRounds");
+                if(!generate.IsEnabled||apply.IsEnabled||!material.Text.Contains(edit.Quote)||material.Text.Contains(edit.Thought))
+                    throw new Exception("initial payload");
+                var inspect=Part<Button>(sheet,"PreviewInspect");
+                Click(inspect);
+                if(!material.IsVisible||!material.IsReadOnly)throw new Exception("inspect request");
+                await CheckPage("materials",sheet.Content);
+                Click(inspect);
+                if(material.IsVisible)throw new Exception("return to preferences");
+                Click(Part<Button>(sheet,"PreviewRecommend"));
+                thought.IsChecked=true;
+                if(!material.Text.Contains("为摘录补写")||!material.Text.Contains(edit.Thought))throw new Exception("trial payload");
+                Click(Part<Button>(sheet,"PreviewRestore"));
+                if(thought.IsChecked||material.Text.Contains("为摘录补写"))throw new Exception("restore preview");
+                rounds.SelectedIndex=rounds.SelectedIndex==0?1:0;
+                if(generate.IsEnabled||material.Text!="")throw new Exception("stale payload");
+                Click(Part<Button>(sheet,"PreviewRead"));
+                if(mock.Calls!=calls||!generate.IsEnabled)throw new Exception("unexpected generation");
+                Click(generate);
+                for(int i=0;i<120&&!apply.IsEnabled;i++)await Task.Delay(30);
+                await CheckPage("preview",sheet.Content);
+                if(output.Text!=background||!apply.IsEnabled||mock.Calls!=calls+1||mock.Sent.Contains(edit.Thought))
+                    throw new Exception($"preview result text={output.Text==background}, apply={apply.IsEnabled}, calls={mock.Calls}, thought={mock.Sent.Contains(edit.Thought)}");
+                output.Text="手动修订。";
+                thought.IsChecked=true;
+                if(apply.IsEnabled)throw new Exception("stale preview");
+                thought.IsChecked=false;
+                if(!apply.IsEnabled)throw new Exception("preview reuse");
+                Click(apply);
+            });
+            if(!ok||edit.Background!="手动修订。"||edit.LastTokens!=312||edit.Thought!=original.Thought||
+                edit.Insight!=original.Insight||!edit.Tags.SequenceEqual(original.Tags)||original.Background!=before||
+                saved!=BackgroundPolicy.From(cfg))throw new Exception("apply edited draft");
+            var manual=original.Copy();
+            manual.SourceKind="chatgpt";manual.Context="补充的手动材料。";
+            if(await CheckBackgroundPreview(manual,sheet=>{
+                if(Descendants(sheet).OfType<Picker>().Any(p=>p.AutomationId=="PreviewRounds")||
+                    !Part<Editor>(sheet,"PreviewPayload").Text.Contains(manual.Context))throw new Exception("manual context");
+                Click(Part<Button>(sheet,"PreviewCancel"));
+                return Task.CompletedTask;
+            })||mock.Calls!=calls+1)throw new Exception("manual preview");
+        }
+        finally{host.IsEnabled=true;}
     }
 #if WINDOWS
-    async Task SaveBrowserImage(string name)
+    async Task SaveBrowserImage(string name,View? view=null)
     {
         // Render only this test app's synthetic page, never capture the desktop.
         var renderer=new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap();
-        var root=(Microsoft.UI.Xaml.FrameworkElement)host.Handler!.PlatformView!;
+        var root=(Microsoft.UI.Xaml.FrameworkElement)(view??host).Handler!.PlatformView!;
         await renderer.RenderAsync(root,(int)root.ActualWidth,(int)root.ActualHeight);
         var pixels=await renderer.GetPixelsAsync();
         var data=new byte[pixels.Length];
@@ -260,7 +403,7 @@ internal sealed partial class NotebookPage
             Show(3);
             await Task.Delay(220);
             if(organize.IsChecked||organize.IsEnabled)throw new Exception("no consent for another account");
-            Show(4);await Task.Delay(100);
+            await CheckPreferences();
             await FillCapture(new("控制模型容量有助于理解机制。","https://chatgpt.com/c/sample?discard=yes"));
             if(activeTab!=1||excerpt.Text==""||origin.SelectedIndex!=0)throw new Exception("capture routing");
             project.Text="研究方法";
@@ -290,7 +433,7 @@ internal sealed partial class NotebookPage
             if(current!.Notes.Count!=3||!cfg.Unified.Matches(current))throw new Exception("routing");
             await CheckOrganization();
             await CheckBrowser(dir);
-            check+=", filters, projects, tags, search, trash";
+            check+=", filters, projects, tags, search, trash, trial prompt, guide navigation, background preview, cancel + edit";
             await Task.Delay(150);
             File.WriteAllText(report,"OK  "+check+", MAUI preferences, guide, direct excerpt, context, project, storage, migration, designated save");
         }

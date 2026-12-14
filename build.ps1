@@ -14,7 +14,7 @@ $bundle = Join-Path $stage 'portable'
 $publish = Join-Path $bundle 'app'
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path -LiteralPath $compiler -PathType Leaf)) {throw 'Windows .NET Framework C# compiler is required.'}
-$archive = Join-Path $stage 'Shiju-Desktop-win-x64-1.6.0.zip'
+$archive = Join-Path $stage 'Shiju-Desktop-win-x64-1.6.1.zip'
 $flags = @('-c','Release','-p:DebugSymbols=false','-p:DebugType=None','-p:NuGetAudit=false')
 if($NoRestore){$flags += '--no-restore'}
 New-Item -ItemType Directory -Path $stage,$OutDir -Force | Out-Null

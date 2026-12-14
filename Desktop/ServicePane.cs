@@ -13,34 +13,40 @@ internal sealed partial class NotebookPage
 
     View ServicePane()
     {
-        var provider=Pick("选择服务",Ai.Name(Ai.Chat),Ai.Name(Ai.Cli),Ai.Name(Ai.Off));
+        var provider=LabeledPicker("选择服务",Ai.Name(Ai.Chat),Ai.Name(Ai.Cli),Ai.Name(Ai.Off));
         provider.SelectedIndex=cfg.Service switch{Ai.Chat=>0,Ai.Cli=>1,_=>2};
         string Service()=>provider.SelectedIndex switch{0=>Ai.Chat,1=>Ai.Cli,_=>Ai.Off};
         var account=Text("",14,Main,true);
         var profiles=Pick("账户或工作区");
-        var model=Pick("刷新后选择模型");
-        var effort=Pick("推理强度");
+        var model=LabeledPicker("整理模型");
+        var effort=LabeledPicker("推理强度");
         var feedback=Text("",13,Faint);
-        var automatic=new CheckBox{Color=Main};
-        var tokens=new CheckBox{Color=Main,IsChecked=cfg.ShowTokens};
+        var automatic=Check();
+        var tokens=Check(cfg.ShowTokens);
         var login=Act("Continue with ChatGPT",()=>{},true);
-        var connect=Act("切换账户",()=>{});
-        var renew=Act("重新授权",()=>{});
-        var logout=Act("退出登录",()=>{});
+        var connect=SmallButton("切换账户",()=>{},true);
+        var renew=SmallButton("重新授权",()=>{});
+        var logout=SmallButton("退出登录",()=>{});
         var reset=Act("重置本机授权",()=>{});
-        var refresh=Act("刷新模型",()=>{});
-        var usage=Run("查看用量 ↗",async()=>{
+        var refresh=SmallButton("刷新模型",()=>{});
+        var usage=SmallRun("查看用量 ↗",async()=>{
             if(!await Launcher.Default.TryOpenAsync(new Uri("https://chatgpt.com/settings/usage")))
                 throw new IOException("无法打开浏览器，请在 ChatGPT 设置中查看用量。");
         });
-        var privacy=Run("隐私与授权",()=>DisplayAlertAsync("拾句 · 隐私与授权",AccountNotice,"知道了"));
+        var privacy=SmallRun("隐私与授权",()=>DisplayAlertAsync("拾句 · 隐私与授权",AccountNotice,"知道了"));
+        provider.WidthRequest=230;
         var selector=Split(profiles,connect,GridLength.Star,GridLength.Auto);
-        var accounts=Column(9,account,selector,
-            Row(7,login,renew,logout,reset),Row(7,usage,privacy),
-            Text("仅授权模型请求。登录和切换账户立即生效，凭据不会写入资料库。",12,Faint));
-        var models=Split(Field("整理模型",model),Field("推理强度",effort),GridLength.Star,new GridLength(167));
-        var consent=Column(4,Row(6,automatic,Text("保存新摘录后自动整理",14,Ink,true)),
-            Text("启用后会发送原句和允许的材料。两种服务都可能消耗订阅额度，失败时不会自动切换服务。",12,Faint));
+        var accounts=Box(Column(8,Split(account,Row(2,usage,privacy),GridLength.Star,GridLength.Auto),
+            Text("授权仅用于模型请求，无法读取聊天历史。登录和切换账户立即生效，凭据只留在本机。",13,Faint),
+            selector,Row(6,login,renew,logout,reset)),Linen,16);
+        var models=Split(Field("整理模型",model),Field("推理强度",effort),GridLength.Star,new GridLength(180),16);
+        var modelInfo=Split(feedback,refresh,GridLength.Star,GridLength.Auto);
+        var consent=Column(12,
+            SettingRow("保存新摘录后自动整理","将原句和允许的材料发送给所选服务，可能消耗订阅额度。",automatic),SettingRule());
+        var options=Box(Column(12,consent,SettingRow("显示 Token 用量","在摘录详情中显示最近一次整理的用量。",tokens)),Paper,18);
+        SemanticProperties.SetDescription(profiles,"账户或工作区");
+        SemanticProperties.SetDescription(model,"整理模型");
+        SemanticProperties.SetDescription(effort,"推理强度");
 
         // Bind display strings only. Account objects can contain live credentials.
         string[] keys=[];
@@ -87,7 +93,8 @@ internal sealed partial class NotebookPage
             var service=Service();
             bool chat=service==Ai.Chat,enabled=service!=Ai.Off;
             accounts.IsVisible=chat;
-            models.IsVisible=consent.IsVisible=enabled;
+            consent.IsVisible=enabled;
+            models.IsVisible=enabled&&(!chat||PlanLogin.ActiveKey!=""&&!PlanLogin.Locked);
             refresh.IsVisible=automatic.IsEnabled=enabled&&(!chat||PlanLogin.ActiveKey!=""&&!PlanLogin.Locked);
             automatic.IsChecked=chat?cfg.ChatAuto&&PlanLogin.ActiveKey!=""&&cfg.AutoAccount==PlanLogin.ActiveKey:
                 service==Ai.Cli&&cfg.AutoAI;
@@ -97,8 +104,8 @@ internal sealed partial class NotebookPage
             keys=list.Select(p=>p.Key).ToArray();
             profiles.ItemsSource=list.Select(p=>p.Caption).ToArray();
             profiles.SelectedIndex=Array.FindIndex(keys,k=>k==PlanLogin.Active?.Key);
-            profiles.IsEnabled=keys.Length>1;
-            selector.IsVisible=keys.Length>0&&!PlanLogin.Locked;
+            profiles.IsEnabled=keys.Length>1||keys.Length==1&&profiles.SelectedIndex<0;
+            selector.IsVisible=profiles.IsEnabled&&!PlanLogin.Locked;
             reset.IsVisible=PlanLogin.Locked;
             login.IsVisible=!PlanLogin.Locked;
             login.Text=keys.Length==0?"Continue with ChatGPT":"添加账户或工作区";
@@ -223,8 +230,9 @@ internal sealed partial class NotebookPage
         profiles.SelectedIndexChanged+=(_,_)=>AccountButtons();
         provider.SelectedIndexChanged+=(_,_)=>Update();
         Update();
-        return Column(11,Text("AI 整理",18,Main,true),Field("整理服务",provider),accounts,
-            Split(feedback,refresh,GridLength.Star,GridLength.Auto),models,consent,
-            Row(6,tokens,Text("显示最近一次整理的 Token 用量")),Run("保存 AI 偏好",()=>Change(SaveService),true));
+        return SettingsPage("AI 整理","选择整理服务、登录账户与推理模型。",
+            Column(16,SettingRow("整理服务","请求失败时不会自动切换到其他服务。",provider),
+                accounts,Column(8,models,modelInfo),options),
+            Run("保存 AI 偏好",()=>Change(SaveService),true),"更改服务或模型后请保存，仅影响后续整理。");
     }
 }

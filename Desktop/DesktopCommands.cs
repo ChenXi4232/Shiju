@@ -144,16 +144,17 @@ internal sealed partial class NotebookPage
             "已带入选区。核对对话来源和保存位置后保存。",text==""||remote&&OriginAlias()=="");
     }
 
-    View PreferencesPane()
+    View GeneralSettings()
     {
-        var hotkey=Input("Ctrl+Alt+J",cfg.Hotkey);
+        var hotkey=Input(ShortcutLabel("Ctrl+Alt+J"),ShortcutLabel(cfg.Hotkey));
+        SemanticProperties.SetDescription(hotkey,"全局摘录快捷键");
         string PlatformStatus()
         {
             string tray=desktop?.TrayAvailable==true?(OperatingSystem.IsWindows()?"托盘已启用":"菜单栏已启用"):"系统图标暂不可用";
             return (shortcutActive?"当前快捷键  "+ShortcutLabel(cfg.Hotkey):"快捷键未注册，请检查是否与其他程序冲突")+"  ·  "+tray+
                 (!string.IsNullOrWhiteSpace(desktop?.Hint)?"\n"+desktop.Hint:"");
         }
-        var hint=Text(PlatformStatus(),13,Faint);
+        var hint=Text(PlatformStatus(),12,shortcutActive?Main:Faint);
         var change=Run("应用快捷键",()=>{
             if(desktop==null)throw new IOException("系统快捷键未就绪，仍可手动粘贴。");
             var next=(hotkey.Text??"").Trim().Replace("Control","Ctrl",StringComparison.OrdinalIgnoreCase).Replace("Option","Alt",StringComparison.OrdinalIgnoreCase);
@@ -164,14 +165,10 @@ internal sealed partial class NotebookPage
             }
             string prior=cfg.Hotkey;cfg.Hotkey=next;
             try{cfg.Save();}catch{cfg.Hotkey=prior;shortcutActive=desktop.Register(prior);throw;}
-            shortcutActive=true;hint.Text=PlatformStatus();
+            shortcutActive=true;hotkey.Text=ShortcutLabel(next);hint.Text=PlatformStatus();hint.TextColor=Main;
             SetStatus("已启用 "+ShortcutLabel(cfg.Hotkey));return Task.CompletedTask;
-        });
-        var actions=Row(9,Act("新手指引",()=>Show(4)));
-        if(desktop?.TrayAvailable==true)
-            actions.Children.Add(Act(OperatingSystem.IsWindows()?"隐藏到托盘":"隐藏到菜单栏",()=>desktop.Hide()));
-        actions.Children.Add(Act("退出拾句",()=>Dispatch(DesktopCommand.Quit)));
-        var dark=new CheckBox{IsChecked=cfg.Dark,Color=Main};
+        },true);
+        var dark=Check(cfg.Dark);
         dark.CheckedChanged+=async(_,_)=>{
             if(cfg.Dark==dark.IsChecked)return;
             await Guard(()=>{
@@ -180,31 +177,22 @@ internal sealed partial class NotebookPage
                 SetStatus("已保存界面偏好，重新启动拾句后生效。");return Task.CompletedTask;
             });
         };
-        var shortcuts=Column(10,Text("全局摘录快捷键",17,Main,true),
-            Split(hotkey,change,GridLength.Star,GridLength.Auto),hint,
-            Row(7,dark,Text("深色界面  ·  下次启动生效",13,Faint)),
-            Text(OperatingSystem.IsWindows()?"从 Codex 或 ChatGPT 选中文字后按快捷键。关闭窗口会在托盘可用时隐藏拾句。":
-                "Control 对应 Ctrl，Option 对应 Alt。需允许菜单栏助手读取辅助功能选区，未授权时可手动粘贴。",13,Faint));
-        var layout=Column(16,Split(Text("设置",25,Ink,true),actions,GridLength.Star,GridLength.Auto),
-            Box(shortcuts,Mint),Box(ServicePane()),ContextSettings(),
-            Text("拾句 1.6.0   ·   账户与凭据保留在当前设备，资料库可在「存储与同步」中管理。",12,Faint));
-#if WINDOWS
-        var appDir=new DirectoryInfo(AppContext.BaseDirectory);
-        if(appDir.Name.Equals("app",StringComparison.OrdinalIgnoreCase) && appDir.Parent is DirectoryInfo folder)
+        var shortcuts=Column(11,
+            Text("全局摘录快捷键",15,Ink,true),
+            Text(OperatingSystem.IsWindows()?"在 Codex 或 ChatGPT 中选中文字后，按下组合键即可摘录。":
+                "在 Codex 或 ChatGPT 中选中文字后按下组合键。菜单栏助手需要辅助功能权限，也可手动粘贴。",13,Faint),
+            Split(hotkey,change,GridLength.Star,GridLength.Auto),hint);
+        var appearance=Column(12,SettingRow("深色界面","重新启动拾句后生效。",dark));
+        if(desktop?.TrayAvailable==true)
         {
-            bool installed=File.Exists(Path.Combine(folder.FullName,".shiju-install.json"));
-            string tool=installed?Path.Combine(folder.FullName,"Uninstall.exe"):Path.Combine(appDir.FullName,"移除便携版.exe");
-            if(File.Exists(tool))
-                layout.Children.Add(Column(6,
-                    Run(installed?"定位卸载程序":"定位便携版移除工具",()=>{
-                        var explorer=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe");
-                        using var window=Process.Start(new ProcessStartInfo(explorer,"/select,\""+tool+"\""){UseShellExecute=true});
-                        return Task.CompletedTask;
-                    }),
-                    Text("打开所在文件夹后，请先从托盘退出拾句，再双击选中的程序。移除会保留资料库、登录信息和设置。",12,Faint)));
+            var icon=OperatingSystem.IsWindows()?"托盘":"菜单栏";
+            appearance.Children.Add(SettingRule());
+            appearance.Children.Add(SettingRow("隐藏到"+icon,"随时可从"+icon+"重新打开拾句。",Act("隐藏窗口",()=>desktop.Hide())));
         }
-#endif
-        layout.Padding=new Thickness(26,20,26,36);layout.MaximumWidthRequest=900;
-        return new ScrollView{Content=layout};
+        return SettingsPage("通用","调整摘录方式和这台设备上的显示偏好。",
+            Column(18,Box(shortcuts,Paper,20),Box(appearance,Paper,20),
+                Box(SettingRow("资料库位置",cfg.Unified is {} unified?"新摘录统一保存到 "+unified.Label:
+                    "跟随来源保存。本机和直接摘录存本机，远程 Codex 摘录存对应服务器。",
+                    Act("存储与同步",()=>Show(2))),Paper,20)));
     }
 }

@@ -7,8 +7,8 @@ namespace Shiju;
 
 internal sealed partial class NotebookPage
 {
-    readonly Picker origin=Pick("来源","普通 ChatGPT","本机 Codex","SSH Codex");
-    readonly Picker connection=Pick("选择保存过的 SSH 位置");
+    readonly Picker origin=LabeledPicker("来源","普通 ChatGPT","本机 Codex","SSH Codex");
+    readonly Picker connection=LabeledPicker("选择保存过的 SSH 位置");
     readonly Entry link=Input("可选，粘贴当前对话链接");
     readonly Entry project=Input("留空时，优先沿用同一对话已有的项目");
     readonly TextEditor excerpt=Area("粘贴值得留住的一句话",122);
@@ -16,11 +16,11 @@ internal sealed partial class NotebookPage
     readonly TextEditor supplement=Area("追加原问题、上文或相关回复",108);
     readonly Label destination=Text("",15,Main,true);
     readonly Label captureHint=Text("",13,Faint);
-    readonly CheckBox keep=new(){Color=Main};
-    readonly CheckBox organize=new(){Color=Main};
+    readonly CheckBox keep=Check();
+    readonly CheckBox organize=Check();
     readonly Label serviceCaption=Text("",13,Main,true);
     readonly Label disclosure=Text("",12,Faint);
-    readonly Picker style=Pick("上下文","直接摘录","追加上下文");
+    readonly Picker style=LabeledPicker("上下文","直接摘录","追加上下文");
     VerticalStackLayout more=null!,sshSource=null!,chatContext=null!;
     HorizontalStackLayout keepRow=null!;
     string? draftId;
