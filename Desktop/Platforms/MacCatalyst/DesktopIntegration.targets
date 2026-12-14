@@ -1,4 +1,10 @@
 <Project>
+  <!-- .NET 10 uses ApplicationTitle (拾句) as the default desktop bundle
+       directory. Keep the on-disk name consistent with the local and CI
+       scripts and the SDK's nested-bundle signing path. -->
+  <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst'">
+    <_AppBundleName>$(AssemblyName)</_AppBundleName>
+  </PropertyGroup>
   <!-- A separate macOS agent can use AppKit. The Mac Catalyst executable only
        uses the .NET Process API and inherits no Accessibility entitlement. -->
   <!-- The universal packaging script embeds its helper after the two app
