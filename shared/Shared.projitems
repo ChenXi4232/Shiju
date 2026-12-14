@@ -7,7 +7,7 @@
     <Compile Include="$(SharedSrc)Global.cs;$(SharedSrc)Vault.cs;$(SharedSrc)TurnContexts.cs;$(SharedSrc)RemoteVault.cs;$(SharedSrc)Remote.cs;$(SharedSrc)SearchIndex.cs;$(SharedSrc)ConversationText.cs;$(SharedSrc)Background.cs;$(SharedSrc)Codex.cs;$(SharedSrc)Shelves.cs;$(SharedSrc)Transfer.cs;$(SharedSrc)TransferWrite.cs" Link="Core/%(Filename)%(Extension)" />
     <Compile Include="$(SharedSrc)Ai.cs;$(SharedSrc)Authorization.cs;$(SharedSrc)PlanApi.cs;$(SharedSrc)PlanLogin.cs;$(SharedSrc)CredentialStorage.cs" Link="Core/%(Filename)%(Extension)" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'" />
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.0" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
     <EmbeddedResource Include="$(SharedSrc)remote_source.py" LogicalName="Shiju.remote_source.py"/>
     <EmbeddedResource Include="$(SharedSrc)remote_store.py" LogicalName="Shiju.remote_store.py"/>
     <EmbeddedResource Include="$(SharedSrc)summary.schema.json" LogicalName="Shiju.summary.schema.json"/>

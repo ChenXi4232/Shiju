@@ -1,8 +1,12 @@
-# 拾句 · Shiju 1.6.1
+# 拾句 · Shiju 1.6.2
 
 从 Codex 或 ChatGPT 桌面应用摘录原句，补上想法和对话背景。笔记用明文 Markdown 保存到本机或 SSH 服务器。整理服务可用 ChatGPT OAuth、Codex CLI，也可关闭。
 
 [GitHub Actions 构建与下载](docs/ACTIONS.zh-CN.md) · [桌面使用说明](Desktop/README.md) · [数据迁移与冲突](docs/SYNC.zh-CN.md) · [SSH 远程资料库](docs/SSH.zh-CN.md) · [隐私](docs/PRIVACY.zh-CN.md) · [资料格式](docs/FORMAT.md) · [路线与备用方案](docs/PLAN.zh-CN.md) · [English](README.en.md)
+
+## 1.6.2 安全更新
+
+本版针对 [CVE-2025-6965](https://sqlite.org/cves.html) 更新全文搜索依赖。桌面应用使用的 SQLite 从 3.49.1 升到 3.54.0。搜索索引会在打开资料库时从笔记重建。本机与 SSH 资料库均可原地使用，无需迁移数据或在服务器安装 SQLite。
 
 ## 先预览，再替换背景
 
@@ -17,7 +21,7 @@
 ## 安装与升级
 
 - **Windows 安装版**请从托盘退出旧版，运行 `ShijuSetup.exe`。卸载可从 Windows「已安装的应用」、开始菜单「卸载拾句」或安装目录的 `Uninstall.exe` 进入。升级时保留原有设置和笔记。
-- **Windows 便携版**将 `Shiju-Desktop-win-x64-1.6.1.zip` 完整解压到新目录，顶层只有 `Shiju.exe` 与 `app`。双击前者启动。要移除时从托盘退出，再打开 `app/移除便携版.exe`。清理后工具自身会保留。旧版便携包请按[移除说明](Desktop/README.md)处理。
+- **Windows 便携版**将 `Shiju-Desktop-win-x64-1.6.2.zip` 完整解压到新目录，顶层只有 `Shiju.exe` 与 `app`。双击前者启动。要移除时从托盘退出，再打开 `app/移除便携版.exe`。清理后工具自身会保留。旧版便携包请按[移除说明](Desktop/README.md)处理。
 - **macOS** 可在配置好 MAUI 和 Xcode 的 Mac 上执行 `bash build-mac.sh`。也可将源码推送到 GitHub 默认分支，在 macOS 构建成功后从 Actions → Build Shiju desktop → Artifacts 下载 DMG 或 PKG。测试包使用临时签名，未经 Apple 公证，系统可能阻止打开。详见[完整步骤](docs/ACTIONS.zh-CN.md)。
 - **完整问答和摘录高亮**。勾选保存本轮完整问答并定位到 Codex 原句，拾句就会保存这轮的用户输入和可见回复。匹配同一份回复的摘录只保存位置和各自的笔记属性。详情里点击「展开本轮问答」查看高亮。旧的已定位片段可点击「补全本轮问答」，确认后再写入。普通 ChatGPT 仍由用户手动追加上下文。
 - **升级须知**。使用同一资料库的设备应全部升级到 1.6.0 或更高版本。旧客户端会跳过采用位置引用的卡片。使用程序内置的 ZIP 备份与同步，或连同隐藏的 `.shiju` 一起复制。单独的 v3 Markdown 无法还原完整原句。打开旧库不会自动改写笔记。

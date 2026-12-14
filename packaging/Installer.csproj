@@ -5,10 +5,9 @@
     <UseWPF>true</UseWPF>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <AssemblyName>ShijuSetup</AssemblyName>
-    <Version>1.6.1</Version>
+    <Version>1.6.2</Version>
     <ApplicationIcon>../src/Shiju.ico</ApplicationIcon>
     <SatelliteResourceLanguages>zh-Hans;en</SatelliteResourceLanguages>
-    <NuGetAudit>false</NuGetAudit>
     <RootNamespace>ShijuSetup</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>

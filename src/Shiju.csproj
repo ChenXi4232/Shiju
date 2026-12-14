@@ -12,7 +12,6 @@
     <Product>拾句</Product>
     <AssemblyName>Shiju</AssemblyName>
     <SatelliteResourceLanguages>zh-Hans;en</SatelliteResourceLanguages>
-    <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
   <PropertyGroup Condition="'$(CheckShiju)'=='true'">
     <StartupObject>Shiju.Tests</StartupObject>
@@ -23,7 +22,7 @@
     <Compile Include="../tests/*.cs"/>
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.0"/>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16"/>
     <Resource Include="Shiju.ico"/>
     <EmbeddedResource Include="../LICENSE" LogicalName="Shiju.Licenses.MIT.txt"/>
     <EmbeddedResource Include="../docs/third-party/*.txt" LogicalName="Shiju.Licenses.%(Filename)%(Extension)"/>

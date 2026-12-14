@@ -1,6 +1,10 @@
-# Shiju 1.6.1
+# Shiju 1.6.2
 
 A .NET 10 MAUI desktop notebook for excerpts from ChatGPT and Codex. Windows and Mac Catalyst share a single application, with native selection, shortcut and status-menu integrations.
+
+## Security update in 1.6.2
+
+The desktop search engine now uses SQLite 3.54.0, up from 3.49.1, to address [CVE-2025-6965](https://sqlite.org/cves.html). Shiju rebuilds its in-memory search index from notes when opening a vault. Existing local and SSH vaults need no migration or server-side SQLite installation.
 
 ## Preview a new background
 

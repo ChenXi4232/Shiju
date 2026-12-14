@@ -225,6 +225,8 @@ internal sealed partial class NotebookPage
         Filter("p:"+a.Id);if(counter.Text!="2 条")throw new Exception("project");
         search.Text="边界";if(counter.Text!="2 条")throw new Exception("search across shared answer");
         search.Text="消融实验排除";if(counter.Text!="1 条")throw new Exception("search title");
+        // A native loading failure otherwise silently switches Find to the in-memory scan.
+        if(!book.Search.Indexed)throw new Exception("SQLite FTS5 index unavailable after search");
         Filter("t:因果分析");if(counter.Text!="2 条")throw new Exception("tag");
         Filter("pending");if(counter.Text!="1 条")throw new Exception("pending");
         Filter("missing");if(counter.Text!="3 条")throw new Exception("missing");
@@ -381,11 +383,20 @@ internal sealed partial class NotebookPage
         try
         {
             File.WriteAllText(report,"Starting");
+            // Check the engine loaded by the packaged app, not the OS SQLite or NuGet version.
+            string sqliteVersion;
+            using(var connection=new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:;Pooling=False"))
+            {
+                connection.Open();
+                sqliteVersion=connection.ServerVersion;
+                if(!Version.TryParse(sqliteVersion,out var engine)||engine<new Version(3,50,2))
+                    throw new Exception("SQLite "+sqliteVersion+" does not meet the CVE-2025-6965 fix level");
+            }
             await Task.Run(AuthorizationChecks.Run);
             await Task.Run(PlanApiChecks.Run);
             Directory.CreateDirectory(dir);
             await TransferChecks.Run(dir);
-            string check="offline OAuth, streaming, auto-arrange + failure retention, installer, transfer, conflicts";
+            string check="SQLite "+sqliteVersion+" FTS5, offline OAuth, streaming, auto-arrange + failure retention, installer, transfer, conflicts";
 #if WINDOWS
             CheckInstaller(dir);
             string file=Path.Combine(dir,"test.dpapi");

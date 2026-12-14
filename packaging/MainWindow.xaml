@@ -8,7 +8,7 @@
       <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
       <RowDefinition Height="*"/><RowDefinition Height="Auto"/>
     </Grid.RowDefinitions>
-    <TextBlock FontSize="22" FontWeight="SemiBold" Text="拾句 · Shiju 1.6.1" />
+    <TextBlock FontSize="22" FontWeight="SemiBold" Text="拾句 · Shiju 1.6.2" />
     <TextBlock Grid.Row="1" Margin="0,8,0,12" Text="安装在当前用户的 LocalAppData\Programs\Shiju" />
     <TextBlock x:Name="StatusText" Grid.Row="2" TextWrapping="Wrap" VerticalAlignment="Top" />
     <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right">
