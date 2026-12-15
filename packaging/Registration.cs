@@ -25,7 +25,7 @@ internal static class Registration
         }
         var values = new Dictionary<string,object>
         {
-            ["DisplayName"] = "拾句 (Shiju)", ["DisplayVersion"] = "1.6.2", ["Publisher"] = "Shiju",
+            ["DisplayName"] = "拾句 (Shiju)", ["DisplayVersion"] = "1.7.0", ["Publisher"] = "Shiju",
             ["InstallLocation"] = root, ["DisplayIcon"] = Path.Combine(root, "Shiju.exe"),
             ["UninstallString"] = command, ["NoModify"] = 1, ["NoRepair"] = 1
         };

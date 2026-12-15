@@ -42,7 +42,8 @@ internal static class ChatLinks
     public static string ThreadKey(Note n)
     {
         if(n.SourceKind=="chatgpt")return Web(n.ChatUri)?"chatgpt/"+new Uri(n.ChatUri).AbsolutePath.TrimEnd('/').Split('/').Last():"";
-        return Guid.TryParse(n.ThreadId,out var thread)?"codex/"+thread.ToString("D"):"";
+        return n.SourceKind is "codex" or "antigravity"&&Guid.TryParse(n.ThreadId,out var thread)?
+            n.SourceKind+"/"+thread.ToString("D"):"";
     }
 }
 

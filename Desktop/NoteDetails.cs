@@ -20,7 +20,7 @@ internal sealed partial class NotebookPage
         var body=Column(12);
         body.Padding=new Thickness(30,23,30,35);
 
-        string source=n.SourceKind=="chatgpt"?"ChatGPT":n.Origin!=""?"Codex · SSH  "+n.Origin:"本机 Codex";
+        string source=n.IsAntigravity?"Antigravity":n.SourceKind=="chatgpt"?"ChatGPT":n.Origin!=""?"Codex · SSH  "+n.Origin:"本机 Codex";
         int sameTurnCount=book.Notes.Count(x=>!x.Deleted&&TurnContexts.SameTurn(n,x));
         if(sameTurnCount>1)source+="  ·  同轮 "+sameTurnCount+" 条摘录";
         var project=SmallButton(Note.Short(book.ProjectName(n.ProjectId),20),()=>Filter("p:"+n.ProjectId));
@@ -114,17 +114,19 @@ internal sealed partial class NotebookPage
             body.Children.Add(Text("最近整理  ·  "+Ai.Name(n.LastService)+(n.Model!=""?" · "+n.Model:"")+
                 (n.LastTokens is long tokens?"  ·  "+Ai.Usage(tokens):""),12,Faint));
         if(n.BackgroundHistoryCount is int rounds)
-            body.Children.Add(Text(n.SourceKind=="chatgpt"?(n.KeepContext?"整理依据 · 摘录与手动追加的上下文":"整理依据 · 仅摘录"):
+            body.Children.Add(Text(n.ManualContext?(n.KeepContext?"整理依据 · 摘录与手动追加的上下文":"整理依据 · 仅摘录"):
+                n.IsAntigravity?"整理依据 · 已保存的本轮问答":
                 !n.KeepContext?"整理依据 · 未使用对话背景":n.BackgroundFromSnapshot?"整理依据 · 使用已保存片段":$"整理依据 · 摘录所在轮及前 {rounds} 轮",12,Faint));
 
         if(edit)
         {
-            if(n.SourceKind=="chatgpt")
+            if(n.ManualContext)
             {
                 context=Area("可粘贴相关对话内容",108,n.Context);
-                chatLink=Input("ChatGPT 对话链接（选填，用于归组）",n.ChatUri);
+                chatLink=n.IsAntigravity?Input("Antigravity 对话 ID（UUID，选填）",n.ThreadId):
+                    Input("ChatGPT 对话链接（选填，用于归组）",n.ChatUri);
                 body.Children.Add(Field("补充对话上下文",context));
-                body.Children.Add(Field("ChatGPT 对话链接",chatLink));
+                body.Children.Add(Field(n.IsAntigravity?"Antigravity 对话 ID":"ChatGPT 对话链接",chatLink));
             }
             else if(MissingSource(n))
             {
@@ -149,11 +151,15 @@ internal sealed partial class NotebookPage
                     changed.ChatUri="";
                     if(!(await LocateSource(changed,supplied,true)).Continue)return;
                 }
-                if(n.SourceKind=="chatgpt")
+                if(n.ManualContext)
                 {
                     var uri=(chatLink!.Text??"").Trim();
-                    if(uri!=""&&!ChatLinks.Web(uri))throw new IOException("请使用 ChatGPT 私人对话链接，或留空。");
-                    changed.ChatUri=ChatLinks.CleanWeb(uri);
+                    if(n.IsAntigravity)changed.ThreadId=AntigravityTranscript.ConversationId(uri);
+                    else
+                    {
+                        if(uri!=""&&!ChatLinks.Web(uri))throw new IOException("请使用 ChatGPT 私人对话链接，或留空。");
+                        changed.ChatUri=ChatLinks.CleanWeb(uri);
+                    }
                     changed.Context=context!.Text??"";
                     changed.KeepContext=changed.Context.Trim().Length>0;
                 }
@@ -182,18 +188,20 @@ internal sealed partial class NotebookPage
             }));
             sourceActions.Children.Add(SmallRun("复制链接",()=>Clipboard.Default.SetTextAsync(n.Link)));
         }
-        if(!edit&&!damaged&&!n.Deleted&&(MissingSource(n)||n.SourceKind=="chatgpt"&&n.Link==""))
-            sourceActions.Children.Add(SmallButton(n.SourceKind=="chatgpt"?"追加上下文":"补充来源",()=>{detailEditing=n.Id;RefreshCards();}));
+        if(n.IsAntigravity&&n.ThreadId!="")
+            sourceActions.Children.Add(SmallRun("复制对话 ID",()=>Clipboard.Default.SetTextAsync(n.ThreadId)));
+        if(!edit&&!damaged&&!n.Deleted&&(MissingSource(n)||n.ManualContext&&n.Link==""))
+            sourceActions.Children.Add(SmallButton(n.ManualContext?"追加上下文":"补充来源",()=>{detailEditing=n.Id;RefreshCards();}));
         var sourceBox=Box(Split(Column(3,sourceTitle,replyTime),sourceActions,GridLength.Star,GridLength.Auto),Linen,12);
         sourceBox.StrokeThickness=0;body.Children.Add(sourceBox);
-        if(n.SourceKind=="chatgpt"&&edit)
+        if(n.ManualContext&&edit)
         {
             // The editable context is shown above. Keep its read-only representation
             // folded below for a quick check of the saved version while editing.
             var savedContext=ReadOnly(n.Context,14);savedContext.Margin=new Thickness(4,8);
             body.Children.Add(DetailFold("查看已保存的补充上下文",savedContext));
         }
-        else if(n.SourceKind=="codex"&&n.KeepContext&&n.FullTurn)
+        else if(n.KeepContext&&n.FullTurn)
         {
             if(!n.ContextUnavailable&&n.Context!="")body.Children.Add(TurnReader(n));
             else if(!n.ContextUnavailable)body.Children.Add(Text("本轮问答为空，请重新补全本轮问答。",13,Rust));
@@ -201,11 +209,11 @@ internal sealed partial class NotebookPage
         }
         else if(n.KeepContext&&(n.Question!=""||n.Context!=""))
         {
-            View original=n.SourceKind=="chatgpt"?ReadOnly(n.Context,14):Column(8,
+            View original=n.ManualContext?ReadOnly(n.Context,14):Column(8,
                 Text("原问题",12,Faint,true),ReadOnly(ConversationText.Question(n.Question),14),
                 Text("附近回复",12,Faint,true),ReadOnly(ConversationText.Answer(n.Context),14));
             original.Margin=new Thickness(4,8);
-            body.Children.Add(DetailFold(n.SourceKind=="chatgpt"?"查看手动追加的上下文":"查看原始问答片段",original));
+            body.Children.Add(DetailFold(n.ManualContext?"查看手动追加的上下文":"查看原始问答片段",original));
         }
         if(!edit&&!damaged&&!n.Deleted&&n.State!="整理中"&&n.KeepContext&&n.SourceKind=="codex"&&
             !n.FullTurn&&n.ThreadId!=""&&n.TurnId!=""&&n.ItemId!="")

@@ -1,6 +1,18 @@
-# Shiju 1.6.2
+# Shiju 1.7.0 development
 
-A .NET 10 MAUI desktop notebook for excerpts from ChatGPT and Codex. Windows and Mac Catalyst share a single application, with native selection, shortcut and status-menu integrations.
+A .NET 10 MAUI desktop notebook for excerpts from ChatGPT, Codex and Antigravity. Windows and Mac Catalyst share a single application, with native selection, shortcut and status-menu integrations.
+
+## Antigravity desktop excerpts in 1.7.0
+
+Select text in the local Antigravity desktop app and press **Ctrl + Alt + J** on Windows or **Control + Option + J** on Mac. Shiju tries to read the system-accessible selection. If it cannot, paste manually or copy the text and choose clipboard capture, then select Antigravity as the source.
+
+Direct capture is the default. You can append context and optionally enter the conversation UUID to group excerpts. The UUID is not a link.
+
+The experimental **Match local Q&A** entry reads local files only when you explicitly click it. It checks up to 12 recent transcripts or a specified conversation ID, reading at most the last 4 MiB per file under `~/.gemini/antigravity` or `~/.gemini/antigravity-ide`, at `brain/<UUID>/.system_generated/logs/transcript.jsonl` or `transcript_full.jsonl`. Select a completed question and answer, review it, then save. Tool events, thinking and metadata are filtered out. Matched excerpts share the saved turn and highlights through v3 references. AI organization uses only that saved turn, with no earlier turns or Antigravity model calls.
+
+[View a sample match](docs/antigravity-1.7.0.png) · [Google documentation on local logs](https://antigravity.google/docs/hooks/)
+
+Direct captures and manual additions use v1 with `SourceKind=antigravity`. Upgrade every device using the same vault to 1.7.0 before using the new source. Older clients cannot recognize the new source or shared references. Existing files need no migration. Local Antigravity excerpts default to the local vault or the designated unified vault, including SSH. Shiju does not read Antigravity on SSH hosts.
 
 ## Security update in 1.6.2
 
@@ -24,7 +36,7 @@ Push the source tree to the default branch with `.github/workflows/desktop.yml` 
 - On macOS, build locally with `bash build-mac.sh` and the Mac Catalyst workload plus Xcode. The menu assistant uses Control+Option+J. Grant Accessibility access only to use automatic selection. Native build, signing and runtime checks require a Mac.
 - Matched Codex excerpts can reference a complete text version of the turn by UTF-16 range. Open the turn in the reader to see all excerpts highlighted. A saved question and answer are shared across projects within a vault. AI input remains bounded. Manual ChatGPT excerpts remain separate. Keep the hidden `.shiju` folder with the Markdown files. Version 1.6.0 reads earlier inline and shared fragments. Upgrade every device before using the new v3 references.
 - Direct excerpts and appended context work offline. A private ChatGPT link groups excerpts without granting access to cloud history. For remote Codex, configure an SSH alias and select the source server and thread. Conversations stay with their origin unless you explicitly designate another vault. Review changes before migrating or importing one way. Both options preserve the source.
-- Choose ChatGPT OAuth, local Codex CLI or off. Plan usage can consume subscription allowance. Automatic organization is opt-in and tied to the selected account for OAuth. Failed requests do not silently switch providers. Windows uses existing user DPAPI records. Mac Catalyst uses a device-local keychain key. No login tokens go into backups or SSH vaults.
+- Choose ChatGPT OAuth, local Codex CLI or off. Plan usage can consume subscription allowance. Automatic organization is opt-in and sends the selected material and quote to the chosen service. For OAuth it is tied to the selected account. Failed requests do not silently switch providers. Windows uses existing user DPAPI records. Mac Catalyst uses a device-local keychain key. No login tokens go into backups or SSH vaults.
 - Run `./build.ps1` on Windows with PowerShell 7 and the .NET 10 MAUI Windows workload to publish the app archive and installer. The WPF interface is retained for historical reference only.
 
 [Chinese guide](README.md) · [Desktop](Desktop/README.md) · [Sync](docs/SYNC.zh-CN.md) · [Privacy](docs/PRIVACY.zh-CN.md) · [MIT](LICENSE) · [Third-party notices](docs/THIRD-PARTY.md) · [OpenAI plan usage](https://developers.openai.com/siwc/token-sharing-open-source)

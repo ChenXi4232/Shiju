@@ -6,7 +6,7 @@ using Microsoft.Maui.ApplicationModel.DataTransfer;
 namespace Shiju;
 
 internal enum DesktopCommand { Capture, Paste, Show, Settings, Quit }
-internal sealed record DesktopSelection(string Quote,string Link="",bool IsCodex=false);
+internal sealed record DesktopSelection(string Quote,string Link="",bool IsCodex=false,bool IsAntigravity=false);
 
 // The OS layer has no model, vault or account logic. Every command uses the same page and draft.
 internal sealed partial class NotebookPage
@@ -56,7 +56,7 @@ internal sealed partial class NotebookPage
     }
     static string ShortcutLabel(string text)=>OperatingSystem.IsMacCatalyst()?
         text.Replace("Ctrl","Control",StringComparison.OrdinalIgnoreCase).Replace("Alt","Option",StringComparison.OrdinalIgnoreCase):text;
-    bool HasDraft=>new[]{excerpt.Text,idea.Text,link.Text,supplement.Text,project.Text}.Any(x=>!string.IsNullOrWhiteSpace(x));
+    bool HasDraft=>new[]{excerpt.Text,idea.Text,link.Text,supplement.Text,project.Text,agId.Text}.Any(x=>!string.IsNullOrWhiteSpace(x));
     void Dispatch(DesktopCommand command)
     {
         // Queue out of native menu/window procedures before showing a modal.
@@ -113,7 +113,7 @@ internal sealed partial class NotebookPage
         {
             Show(1);
             if(text==""||text==excerpt.Text){SetStatus("已有草稿，继续编辑即可。");return;}
-            var extra=origin.SelectedIndex==0?new[]{"追加到上下文","替换草稿"}:new[]{"替换草稿"};
+            var extra=origin.SelectedIndex==0||IsAgDraft&&agMatch==null?new[]{"追加到上下文","替换草稿"}:new[]{"替换草稿"};
             string? action=await DisplayActionSheetAsync("已有未保存的摘录","保留草稿",null,extra);
             if(action=="追加到上下文")
             {
@@ -124,10 +124,10 @@ internal sealed partial class NotebookPage
             if(action!="替换草稿")return;
         }
         ResetDraft();
-        var uri=capture.Link.Trim();
+        var uri=capture.IsAntigravity?"":capture.Link.Trim();
         bool remote=ChatLinks.RemoteHint(uri);
         bool chat=ChatLinks.Web(uri);
-        origin.SelectedIndex=remote?2:chat?0:capture.IsCodex||ChatLinks.ThreadFrom(uri)!=""?1:0;
+        origin.SelectedIndex=capture.IsAntigravity?AntigravityIndex:remote?2:chat?0:capture.IsCodex||ChatLinks.ThreadFrom(uri)!=""?1:0;
         if(remote)
         {
             var alias=ChatLinks.Alias(uri);
@@ -179,8 +179,8 @@ internal sealed partial class NotebookPage
         };
         var shortcuts=Column(11,
             Text("全局摘录快捷键",15,Ink,true),
-            Text(OperatingSystem.IsWindows()?"在 Codex 或 ChatGPT 中选中文字后，按下组合键即可摘录。":
-                "在 Codex 或 ChatGPT 中选中文字后按下组合键。菜单栏助手需要辅助功能权限，也可手动粘贴。",13,Faint),
+            Text(OperatingSystem.IsWindows()?"在 Codex、ChatGPT 或 Antigravity 中选中文字后，按下组合键即可摘录。":
+                "在 Codex、ChatGPT 或 Antigravity 中选中文字后按下组合键。菜单栏助手需要辅助功能权限，也可手动粘贴。",13,Faint),
             Split(hotkey,change,GridLength.Star,GridLength.Auto),hint);
         var appearance=Column(12,SettingRow("深色界面","重新启动拾句后生效。",dark));
         if(desktop?.TrayAvailable==true)

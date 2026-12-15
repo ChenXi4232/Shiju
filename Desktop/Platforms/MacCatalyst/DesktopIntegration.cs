@@ -24,7 +24,7 @@ internal sealed class DesktopIntegration : IDisposable
     public bool TrayAvailable=>tray&&!disposed;
     public string Hint=>problem!=""?problem:!ready?"正在启动拾句菜单栏…":
         !trusted?"Mac 的 Ctrl 和 Alt 对应 Control 和 Option。可在菜单栏「拾句 → 允许读取选区」授权，或手动粘贴。":
-        "Mac 的 Ctrl 和 Alt 对应 Control 和 Option。只读取 Codex 或 ChatGPT 当前选区。读不到时请手动粘贴。";
+        "Mac 的 Ctrl 和 Alt 对应 Control 和 Option。可读取 Codex、ChatGPT 或 Antigravity 当前选区。读不到时请手动粘贴。";
 
     public DesktopIntegration(MauiWindow window,Action<DesktopCommand> dispatch)
     {
@@ -115,10 +115,7 @@ internal sealed class DesktopIntegration : IDisposable
                         break;
                     case "capture" when fields.Length==4:
                         trusted=fields[2]=="1";
-                        string text="";
-                        if(fields[3].Length<=1_400_000)
-                            try{text=Encoding.UTF8.GetString(Convert.FromBase64String(fields[3]));}catch(FormatException){}
-                        Post(DesktopCommand.Capture,new DesktopSelection(text,"",fields[1]=="1"));
+                        Post(DesktopCommand.Capture,DecodeCapture(fields[1],fields[3]));
                         break;
                     case "show":Post(DesktopCommand.Show);break;
                     case "paste":Post(DesktopCommand.Paste);break;
@@ -134,6 +131,13 @@ internal sealed class DesktopIntegration : IDisposable
             if(!disposed)problem="菜单栏助手已退出。请检查应用签名并重启拾句。";
             Volatile.Read(ref waiting)?.Result.TrySetResult(false);
         }
+    }
+    internal static DesktopSelection DecodeCapture(string source,string encoded)
+    {
+        string text="";
+        if(encoded.Length<=1_400_000)
+            try{text=Encoding.UTF8.GetString(Convert.FromBase64String(encoded));}catch(FormatException){}
+        return new(text,IsCodex:source=="1",IsAntigravity:source=="2");
     }
     void Post(DesktopCommand command,DesktopSelection? value=null)
     {

@@ -7,7 +7,9 @@ namespace Shiju;
 
 internal sealed partial class NotebookPage
 {
-    readonly Picker origin=LabeledPicker("来源","普通 ChatGPT","本机 Codex","SSH Codex");
+    const int AntigravityIndex=3;
+    bool IsAgDraft=>origin.SelectedIndex==AntigravityIndex;
+    readonly Picker origin=LabeledPicker("来源","普通 ChatGPT","本机 Codex","SSH Codex","Antigravity");
     readonly Picker connection=LabeledPicker("选择保存过的 SSH 位置");
     readonly Entry link=Input("可选，粘贴当前对话链接");
     readonly Entry project=Input("留空时，优先沿用同一对话已有的项目");
@@ -21,7 +23,7 @@ internal sealed partial class NotebookPage
     readonly Label serviceCaption=Text("",13,Main,true);
     readonly Label disclosure=Text("",12,Faint);
     readonly Picker style=LabeledPicker("上下文","直接摘录","追加上下文");
-    VerticalStackLayout more=null!,sshSource=null!,chatContext=null!;
+    VerticalStackLayout more=null!,sshSource=null!,chatContext=null!,linkField=null!;
     HorizontalStackLayout keepRow=null!;
     string? draftId;
 
@@ -31,6 +33,8 @@ internal sealed partial class NotebookPage
         connection.ItemDisplayBinding=new Binding(nameof(RemoteProfile.Alias));
         more=Column(7,supplement,Run("从剪贴板追加一段",()=>Paste(supplement,true)));
         chatContext=Column(8,Field("背景材料",style),more);
+        linkField=Field("来源链接  ·  选填",link);
+        var antigravity=AntigravityControls();
         keepRow=Row(6,keep,Text("在资料库保存本轮完整提问和回复，按位置标记摘录",13,Faint));
         sshSource=Column(6,Split(Field("实际运行对话的服务器",connection),Run("选择远程对话",ChooseRemoteThread),GridLength.Star,GridLength.Auto),
             Text("新服务器可在「存储与同步」中添加。读取对话与保存位置分别确定。",12,Faint));
@@ -39,7 +43,7 @@ internal sealed partial class NotebookPage
             sshSource,
             Column(6,Split(Text("摘录原句",14,Ink,true),Run("从剪贴板粘贴",()=>Paste(excerpt,false)),GridLength.Star,GridLength.Auto),excerpt),
             Field("我的想法  ·  选填",idea),chatContext,
-            Field("来源链接  ·  选填",link),keepRow,captureHint);
+            antigravity,linkField,keepRow,captureHint);
         var commit=Run("保存摘录",CommitCapture,true);
 #if WINDOWS
         commit.HandlerChanged+=(_,_)=>{
@@ -58,7 +62,7 @@ internal sealed partial class NotebookPage
         body.Padding=new Thickness(30,24,30,36);
         body.MaximumWidthRequest=820;
         body.HorizontalOptions=LayoutOptions.Fill;
-        origin.SelectedIndexChanged+=(_,_)=>UpdateDestination();
+        origin.SelectedIndexChanged+=(_,_)=>{agMatch=null;UpdateDestination();};
         connection.SelectedIndexChanged+=(_,_)=>UpdateDestination();
         style.SelectedIndexChanged+=(_,_)=>UpdateDestination();
         ReloadConnections();
@@ -79,13 +83,18 @@ internal sealed partial class NotebookPage
     string OriginAlias()=>origin.SelectedIndex==2&&connection.SelectedItem is RemoteProfile p?p.Alias:"";
     void UpdateDestination()
     {
-        bool chat=origin.SelectedIndex==0;
+        bool chat=origin.SelectedIndex==0||IsAgDraft;
+        UpdateAntigravityControls();
         sshSource.IsVisible=origin.SelectedIndex==2;
-        chatContext.IsVisible=chat;
+        chatContext.IsVisible=chat&&agMatch==null;
+        linkField.IsVisible=!IsAgDraft;
         keepRow.IsVisible=!chat;
         more.IsVisible=chat&&style.SelectedIndex==1;
         link.Placeholder=chat?"可选，https://chatgpt.com/c/…":"可选，Codex 对话链接或会话 ID";
-        captureHint.Text=chat?"普通聊天只会保存你提供的内容。链接用于返回原会话，不会读取云端历史。":
+        captureHint.Text=IsAgDraft?agMatch!=null?"保存时将保留选中的问答，同轮摘录共用原文。AI 整理只参考这一轮和允许的个人想法。":
+            style.SelectedIndex==1?"只保存你提供的材料。切回直接摘录可从本机匹配问答。":
+            "对话 ID 用于归组。点「匹配本机问答」才会读取本机日志，留空时查找近期对话。整理服务沿用当前设置。":
+            chat?"普通聊天只会保存你提供的内容。链接用于返回原会话，不会读取云端历史。":
             "填写对话链接可定位原句。保留完整问答会在目标库写入本轮可见文字，AI 整理仍按设置截取。省略链接可直接保存。";
         string alias=OriginAlias();
         if(sshSource.IsVisible&&alias==""){destination.Text="请先选择来源服务器。";return;}
@@ -117,9 +126,10 @@ internal sealed partial class NotebookPage
     }
     void ResetDraft()
     {
+        agMatch=null;agId.Text="";
         excerpt.Text=idea.Text=supplement.Text=link.Text=project.Text="";
         style.SelectedIndex=0;draftId=null;keep.IsChecked=cfg.Keep;
-        RefreshService();
+        RefreshService();UpdateDestination();
     }
     async Task<(bool Continue,string Path)> LocateSource(Note note,string url,bool requireMatch)
     {
@@ -181,20 +191,32 @@ internal sealed partial class NotebookPage
         var shelf=Shelf.For(cfg,alias);
         string url=(link.Text??"").Trim();
         var note=new Note{Id=draftId??=Guid.NewGuid().ToString("N"),Quote=excerpt.Text.Trim(),Thought=idea.Text??"",
-            Title=Note.Short(excerpt.Text),SourceKind=chat?"chatgpt":"codex",Origin=alias,KeepContext=keep.IsChecked,
+            Title=Note.Short(excerpt.Text),SourceKind=IsAgDraft?"antigravity":chat?"chatgpt":"codex",Origin=alias,KeepContext=keep.IsChecked,
             Limit=cfg.Limit,Model=cfg.ActiveModel,Effort=cfg.ActiveEffort};
         // Guard temporarily disables the entire page while saving. Use the explicit choice, not the visual enable state.
         bool auto=organize.IsChecked;
         if(auto)RequireService();
         string path="";
-        if(chat)
+        if(note.ManualContext)
         {
-            if(url!=""&&!ChatLinks.Web(url))throw new IOException("请使用 ChatGPT 私人对话链接，或留空。");
-            note.ChatUri=ChatLinks.CleanWeb(url);
-            note.Context=style.SelectedIndex==1?(supplement.Text??"").Trim():"";
-            note.KeepContext=note.Context!="";
-            if(style.SelectedIndex==1&&!note.KeepContext)throw new IOException("请补充上下文，或选择直接摘录。");
-            note.ChatTitle="ChatGPT";
+            if(note.IsAntigravity)
+            {
+                note.ThreadId=AntigravityTranscript.ConversationId(agId.Text);
+                note.ChatTitle="Antigravity";
+                agMatch?.Attach(note);
+            }
+            else
+            {
+                if(url!=""&&!ChatLinks.Web(url))throw new IOException("请使用 ChatGPT 私人对话链接，或留空。");
+                note.ChatUri=ChatLinks.CleanWeb(url);
+                note.ChatTitle="ChatGPT";
+            }
+            if(!note.FullTurn)
+            {
+                note.Context=style.SelectedIndex==1?(supplement.Text??"").Trim():"";
+                note.KeepContext=note.Context!="";
+                if(style.SelectedIndex==1&&!note.KeepContext)throw new IOException("请补充上下文，或选择直接摘录。");
+            }
         }
         else if(url!="")
         {

@@ -87,7 +87,7 @@ internal static class Codex
         }
         public async Task Init()
         {
-            await Call("initialize",new {clientInfo=new{name="shiju_local",title="Shiju",version="1.6.2"}});
+            await Call("initialize",new {clientInfo=new{name="shiju_local",title="Shiju",version="1.7.0"}});
             await process.StandardInput.WriteLineAsync("{\"method\":\"initialized\"}");
         }
         public async Task<JsonElement> Call(string method,object args)

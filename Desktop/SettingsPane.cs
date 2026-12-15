@@ -149,7 +149,7 @@ internal sealed partial class NotebookPage
         var promptTitle=Split(Text("背景提示词",15,Ink,true),promptActions,GridLength.Star,GridLength.Auto);
         var limits=Split(Field("Codex 问答范围",rounds),Field("上下文字符上限",limit),GridLength.Star,GridLength.Star,16);
         var material=Box(Column(12,limits,
-            Text("只回看摘录当轮及之前的问答，各轮共用字符上限。ChatGPT 只使用手动追加的上下文。",12,Faint),
+            Text("回溯轮数仅用于 Codex。ChatGPT 可手动追加上下文，Antigravity 也可选用已匹配的本轮问答。",12,Faint),
             SettingRule(),SettingRow("参考我的想法","允许发送个人想法，帮助选择背景重点。",thought),
             SettingRule(),SettingRow("精简长问答","整理前省略表格和多余空白。",compact)),Paper,20);
         var writing=Column(8,promptTitle,prompt);
@@ -182,7 +182,7 @@ internal sealed partial class NotebookPage
     {
         var version=typeof(NotebookPage).Assembly.GetName().Version?.ToString(3);
         var about=Box(Column(9,Text("拾句   "+version,21,Main,true),
-            Text("从 Codex 和 ChatGPT 里摘下值得重读的话。",14,Ink),
+            Text("从 Codex、ChatGPT 和 Antigravity 里摘下值得重读的话。",14,Ink),
             Text("MIT License   ·   "+(OperatingSystem.IsWindows()?"Windows":"macOS"),12,Faint)),Mint,20);
         var actions=Column(12,SettingRow("新手指引","了解摘录、问答高亮与背景预览。",Act("打开指引",()=>Show(4))));
 #if WINDOWS

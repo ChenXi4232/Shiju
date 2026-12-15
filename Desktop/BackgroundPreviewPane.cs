@@ -24,8 +24,8 @@ internal sealed partial class NotebookPage
         input.Limit=settings.Limit;
         input.Model=settings.ActiveModel;
         input.Effort=settings.ActiveEffort;
-        bool direct=input.SourceKind=="chatgpt";
-        bool history=!direct&&input.KeepContext;
+        bool direct=input.ManualContext;
+        bool history=input.SourceKind=="codex"&&input.KeepContext;
         bool hasThought=!string.IsNullOrWhiteSpace(input.Thought);
         string service=Ai.Name(settings.Service);
         string unavailable=settings.Service==Ai.Off?"AI 整理已关闭。请在设置中选择整理服务。":
@@ -89,7 +89,8 @@ internal sealed partial class NotebookPage
         var heading=Split(Text("本次整理",18,Ink,true),reset,GridLength.Star,GridLength.Auto);
         View scope=history?
             Split(Text("从摘录所在轮向前回溯",14,Ink,true),rounds,GridLength.Star,new GridLength(142)):
-            Text(direct?"直接摘录仅使用原句和手动追加的上下文。":"这条摘录未保留上下文，将只使用原句和允许的个人想法。",13,Faint);
+            Text(direct?"直接摘录仅使用原句和手动追加的上下文。":input.IsAntigravity&&input.KeepContext?
+                "仅使用已保存的 Antigravity 本轮问答，不会回读本机日志。":"这条摘录未保留上下文，将只使用原句和允许的个人想法。",13,Faint);
         var promptHeader=Split(Text("背景整理提示词",14,Ink,true),recommend,GridLength.Star,GridLength.Auto);
         var options=Column(10,heading,scope,
             Row(4,thought,Text(hasThought?"参考我的想法，帮助选择重点":"这条摘录没有个人想法",13,hasThought?Ink:Faint)),

@@ -53,7 +53,9 @@ internal sealed class Note
     [JsonIgnore] public string Insight { get; set; } = "";
     [JsonIgnore] public string FileName { get; set; } = "";
     [JsonIgnore] public DateTime WriteTime { get; set; }
-    [JsonIgnore] public string Link => SourceKind=="chatgpt"?ChatLinks.CleanWeb(ChatUri):Guid.TryParse(ThreadId,out var tid)
+    [JsonIgnore] public bool IsAntigravity=>SourceKind=="antigravity";
+    [JsonIgnore] public bool ManualContext=>SourceKind=="chatgpt"||IsAntigravity&&!FullTurn;
+    [JsonIgnore] public string Link => SourceKind=="chatgpt"?ChatLinks.CleanWeb(ChatUri):SourceKind=="codex"&&Guid.TryParse(ThreadId,out var tid)
         ? (ChatUri!="" && ChatLinks.ThreadFrom(ChatUri)==ThreadId && ChatLinks.IsChatLink(ChatUri) ? ChatUri : "codex://threads/"+tid) : "";
     public Note Copy()
     {

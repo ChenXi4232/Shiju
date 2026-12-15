@@ -7,7 +7,7 @@
 | 字段 | 内容 |
 |---|---|
 | Id、ProjectId、Links | 稳定的摘录标识、项目标识及双向关联标识 |
-| SourceKind | codex 表示 Codex 会话，chatgpt 表示直接摘录。未填写时按旧版 Codex 处理 |
+| SourceKind | codex 表示 Codex 会话，chatgpt 表示直接摘录，antigravity 表示本机 Antigravity 来源。未填写时按旧版 Codex 处理 |
 | Revision | 写入时生成的卡片版本标识。配合文件版本进行传输检查 |
 | Imports | 目标端记录。按来源卡片 ID 保存 Stamp、AtRevision、Generation、SourceProject，用来识别已经处理的版本与保留两条后的对应关系 |
 | Created、ReplyTime | 摘录时间与可能为空的原回复时间 |
@@ -21,6 +21,8 @@
 | BackgroundHistoryCount、BackgroundFromSnapshot | 整理采用的前序问答轮数，以及是否使用了卡片中保存的片段。可缺省。较早问答不会存入笔记 |
 | LastTokens、LastService | 可选的最近一次返回 Token 用量及整理服务名称。有些模型不会返回用量，所以这些字段可能缺失 |
 | Model、Effort、State、Error | 模型、推理强度、整理状态及错误说明 |
+
+Antigravity 直接摘录及手动追加使用 v1，SourceKind 为 antigravity。匹配并保存完整问答时使用 v3 共享引用和位置高亮。对话 UUID 用于归组，不作为跳转链接。共享问答编号由 SourceKind、Origin、ThreadId 和 TurnId 生成，防止与 Codex 同名的会话混合。TurnId 包含客户端目录名和提问所在的 step_index。旧文件无需迁移。使用同库的设备须先升级到 1.7.0，旧版不能识别新来源及共享引用。
 
 直接摘录以 ChatUri 保存可选的私人链接，查询参数和片段在填写时移除。手动追加的材料复用附近原文一节。没有追加材料时不回查普通聊天。传输规则见[同步指南](SYNC.zh-CN.md)。
 

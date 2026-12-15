@@ -120,7 +120,7 @@ internal sealed partial class NotebookPage
         RequireService();
         var policy=BackgroundPolicy.From(cfg);
         var who=Ai.Name(cfg.Service)+(cfg.ActiveModel==""?"":"  ·  "+cfg.ActiveModel);
-        var scope=edit.SourceKind=="chatgpt"?"直接摘录和允许的追加内容":edit.KeepContext?
+        var scope=edit.ManualContext?"直接摘录和允许的追加内容":edit.IsAntigravity?"仅使用已保存的本轮问答":edit.KeepContext?
             "所在轮及此前最多 "+policy.Rounds+" 轮":"仅摘录原句";
         if(!await DisplayAlertAsync("使用 "+who+" 整理一次？",
             scope+(policy.UseThought?"，参考个人想法。":"，不发送个人想法。")+

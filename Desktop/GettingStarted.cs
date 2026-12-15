@@ -129,7 +129,7 @@ internal sealed partial class NotebookPage
                 "也可以先复制，再从系统托盘选择「从剪贴板摘录」。":
                 "自动读取选区需要给菜单栏助手辅助功能权限。也可以先复制，再从菜单栏摘录。";
             var start=Column(15,Text("先留住那句话",24,Ink,true),
-                Text("在 Codex 或 ChatGPT 中选中文字，按下全局快捷键。",15),keys,
+                Text("在 Codex、ChatGPT 或 Antigravity 中选中文字，按下全局快捷键。",15),keys,
                 Text(shortcutActive?help:"快捷键尚未启用，可在「设置」中更换组合。"+help,13,shortcutActive?Faint:Gold),
                 Detail("写下当时的想法",OperatingSystem.IsWindows()?
                     "核对来源、项目和保存位置，按 Ctrl + Enter 保存。想法和背景都可以稍后再补。":
@@ -145,7 +145,8 @@ internal sealed partial class NotebookPage
         {
             var instructions=Column(15,Text("把原句放回对话里",23,Ink,true),
                 Detail("本机或 SSH Codex","填入对话链接或会话 ID，勾选保存本轮问答。匹配原句后，同一轮的多条摘录共用完整提问和可见回复。"),
-                Detail("普通 ChatGPT","可以直接摘录，或选择「追加上下文」分次粘贴问题和回复。链接用于回到聊天，拾句不会自动下载历史。"),
+                Detail("ChatGPT 与 Antigravity","直接摘录，或选择「追加上下文」分次粘贴问答。ChatGPT 链接仅用于归组和返回聊天。"),
+                Detail("Antigravity 本机问答","在直接摘录时点「匹配本机问答」，核对选中的提问和回复。没有日志时仍可直接保存。"),
                 Detail("回看同轮摘录","在详情的「来源与上下文」里点「展开本轮问答」。绿色标记当前摘录，黄色标记同轮其他摘录。"));
 
             // Demonstration only. Switching the highlighted excerpt must never
@@ -196,7 +197,7 @@ internal sealed partial class NotebookPage
                 Jump("打开存储与同步  →",()=>Show(2)));
             var demo=Column(14,Row(8,Icon("folder",Main),Text("新摘录的保存规则",13,Main,true)),
                 Quote(cfg.Unified==null?"当前跟随对话来源":"当前已指定统一资料库"),
-                Detail("默认跟随来源","普通 ChatGPT 和本机 Codex 保存在本机。SSH Codex 保存在对应服务器。"),
+                Detail("默认跟随来源","ChatGPT、Antigravity 和本机 Codex 保存在本机。SSH Codex 保存在对应服务器。"),
                 Rule(),Detail("指定资料库后","所有来源都存入指定库。对话仍从原来的位置读取。"),
                 Text("切换上方正在浏览的资料库，不会改变保存规则。",13,Main));
             return PageBody(instructions,demo);

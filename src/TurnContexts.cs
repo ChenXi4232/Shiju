@@ -15,7 +15,7 @@ internal static class TurnAnchor
 
     public static bool Attach(Note note,string question,string answer,int start,int length,int occurrence)
     {
-        if(!note.KeepContext||note.SourceKind!="codex"||note.TurnId==""||note.ItemId==""||note.ThreadId==""||
+        if(!note.KeepContext||note.SourceKind is not ("codex" or "antigravity")||note.TurnId==""||note.ItemId==""||note.ThreadId==""||
            occurrence<0||string.IsNullOrWhiteSpace(note.Quote)||!Range(answer,start,length))return false;
         var original=answer.AsSpan(start,length);
         var quote=note.Quote;
@@ -66,15 +66,17 @@ internal static class TurnContexts
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     internal sealed record Document(int Version,string Origin,string ThreadId,string TurnId,string Question,Fragment[] Fragments);
 
-    static bool Bound(Note n)=>n.SourceKind=="codex"&&n.KeepContext&&!n.ContextUnavailable&&n.Origin!=null&&
+    static bool Bound(Note n)=>(n.SourceKind=="codex"||n.IsAntigravity&&n.FullTurn)&&n.KeepContext&&!n.ContextUnavailable&&n.Origin!=null&&
         !string.IsNullOrWhiteSpace(n.ThreadId)&&!string.IsNullOrWhiteSpace(n.TurnId)&&!string.IsNullOrWhiteSpace(n.ItemId);
     internal static bool Eligible(Note n)=>Bound(n)&&(!string.IsNullOrWhiteSpace(n.Question)||!string.IsNullOrWhiteSpace(n.Context));
-    internal static bool SameTurn(Note a,Note b)=>Eligible(a)&&Eligible(b)&&a.Origin==b.Origin&&a.ThreadId==b.ThreadId&&a.TurnId==b.TurnId;
+    internal static bool SameTurn(Note a,Note b)=>Eligible(a)&&Eligible(b)&&a.SourceKind==b.SourceKind&&a.Origin==b.Origin&&a.ThreadId==b.ThreadId&&a.TurnId==b.TurnId;
 
     // UUID v5 over a fixed namespace and the three identity fields, never the transcript.
     internal static string Id(Note n)
     {
-        var identity=JsonSerializer.SerializeToUtf8Bytes(new[]{n.Origin,n.ThreadId,n.TurnId},Vault.Json);
+        // Preserve existing Codex keys while keeping other clients in distinct namespaces.
+        string[] fields=n.IsAntigravity?[n.SourceKind,n.Origin,n.ThreadId,n.TurnId]:[n.Origin,n.ThreadId,n.TurnId];
+        var identity=JsonSerializer.SerializeToUtf8Bytes(fields,Vault.Json);
         byte[] digest=SHA1.HashData(Convert.FromHexString("b9979dd72cc44bdbbc6bee7971e04d55").Concat(identity).ToArray());
         digest[6]=(byte)((digest[6]&15)|0x50);digest[8]=(byte)((digest[8]&63)|0x80);
         return Convert.ToHexStringLower(digest.AsSpan(0,16));

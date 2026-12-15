@@ -154,7 +154,7 @@ internal sealed class SearchIndex : IDisposable
             var sameProject = IsRealProject(note.ProjectId) &&
                               string.Equals(note.ProjectId, candidate.ProjectId, StringComparison.OrdinalIgnoreCase);
             var otherThread = NotBlank(ownThreadId) && NotBlank(candidate.ThreadId) &&
-                              !string.Equals(ownThreadId, candidate.ThreadId, StringComparison.Ordinal);
+                              (note.SourceKind!=candidate.SourceKind||!string.Equals(ownThreadId,candidate.ThreadId,StringComparison.Ordinal));
 
             // Cross-dialog context is only a bonus after content/tag/project evidence exists.
             var evidence = sharedTags > 0 || sharedWords > 0 || sameProject;

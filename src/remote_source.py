@@ -44,7 +44,7 @@ class _Server:
 
     def init(self):
         self.call("initialize", {"clientInfo": {"name": "shiju_remote",
-                                                  "title": "Shiju", "version": "1.6.2"}})
+                                                  "title": "Shiju", "version": "1.7.0"}})
         self.p.stdin.write('{"method":"initialized"}\n')
         self.p.stdin.flush()
 

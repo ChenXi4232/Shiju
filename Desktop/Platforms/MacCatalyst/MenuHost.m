@@ -23,12 +23,30 @@ static id ReadAttribute(AXUIElementRef element, CFStringRef attribute) {
     return CFBridgingRelease(result);
 }
 
-static NSString *SelectedText(pid_t pid) {
+static BOOL IsAntigravityApplication(NSString *identifier, NSString *executable) {
+    return [identifier.lowercaseString isEqualToString:@"com.google.antigravity"] ||
+           [identifier.lowercaseString isEqualToString:@"com.google.antigravity-ide"] ||
+           [executable.lowercaseString isEqualToString:@"antigravity"] ||
+           [executable.lowercaseString isEqualToString:@"antigravity ide"];
+}
+
+static BOOL IsTerminal(AXUIElementRef element) {
+    id classes = ReadAttribute(element, CFSTR("AXDOMClassList"));
+    if (![classes isKindOfClass:NSArray.class]) return NO;
+    for (id name in classes) {
+        if ([name isKindOfClass:NSString.class] && [name localizedCaseInsensitiveContainsString:@"xterm"])
+            return YES;
+    }
+    return NO;
+}
+
+static NSString *SelectedText(pid_t pid, BOOL antigravity) {
     AXUIElementRef app = AXUIElementCreateApplication(pid);
     if (!app) return @"";
     AXUIElementSetMessagingTimeout(app, 0.15f);
     id focus = ReadAttribute(app, kAXFocusedUIElementAttribute);
     CFRelease(app);
+    NSString *selected = @"";
     // Some clients expose selection on the document containing the focused view.
     for (int n = 0; focus && n < 4; n++) {
         if (CFGetTypeID((__bridge CFTypeRef)focus) != AXUIElementGetTypeID()) break;
@@ -38,12 +56,18 @@ static NSString *SelectedText(pid_t pid) {
         if (AXUIElementGetPid(element, &owner) != kAXErrorSuccess || owner != pid) break;
         if ([ReadAttribute(element, kAXSubroleAttribute) isEqual:(__bridge NSString *)kAXSecureTextFieldSubrole])
             return @"";
-        id text = ReadAttribute(element, kAXSelectedTextAttribute);
-        if ([text isKindOfClass:NSString.class] && [text length] > 0)
-            return [text length] <= 250000 ? text : @"";
+        if (antigravity && IsTerminal(element)) return @"";
+        if (selected.length == 0) {
+            id text = ReadAttribute(element, kAXSelectedTextAttribute);
+            if ([text isKindOfClass:NSString.class] && [text length] > 0) {
+                if ([text length] > 250000) return @"";
+                if (!antigravity) return text;
+                selected = text;
+            }
+        }
         focus = ReadAttribute(element, kAXParentAttribute);
     }
-    return @"";
+    return selected;
 }
 
 static void CaptureSelection(void) {
@@ -52,16 +76,17 @@ static void CaptureSelection(void) {
     NSString *executable = front.executableURL.lastPathComponent;
     BOOL codex = [identifier isEqualToString:@"com.openai.codex"] || [executable isEqualToString:@"Codex"];
     BOOL chat = [identifier isEqualToString:@"com.openai.chat"] || [executable isEqualToString:@"ChatGPT"];
+    BOOL antigravity = IsAntigravityApplication(identifier, executable);
     BOOL trusted = AXIsProcessTrusted();
     NSString *text = @"";
     // Never access the clipboard. A missing or unsupported selection stays empty.
-    if (trusted && (codex || chat) && front.processIdentifier > 0) {
-        text = SelectedText(front.processIdentifier);
+    if (trusted && (codex || chat || antigravity) && front.processIdentifier > 0) {
+        text = SelectedText(front.processIdentifier, antigravity);
         if (front.processIdentifier != NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier)
             text = @"";
     }
     NSString *encoded = [[text dataUsingEncoding:NSUTF8StringEncoding] base64EncodedStringWithOptions:0];
-    printf("capture %d %d %s\n", codex ? 1 : 0, trusted ? 1 : 0, encoded.UTF8String);
+    printf("capture %d %d %s\n", antigravity ? 2 : codex ? 1 : 0, trusted ? 1 : 0, encoded.UTF8String);
 }
 
 @interface SJMenu : NSObject <NSApplicationDelegate>

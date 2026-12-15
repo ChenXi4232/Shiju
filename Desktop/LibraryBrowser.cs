@@ -264,7 +264,7 @@ internal sealed partial class NotebookPage
     }
 
     static bool Pending(Note n)=>n.State is "待整理" or "整理中";
-    static bool MissingSource(Note n)=>n.SourceKind!="chatgpt"&&n.ItemId=="";
+    static bool MissingSource(Note n)=>n.SourceKind=="codex"&&n.ItemId=="";
     static IEnumerable<Note> Matches(IEnumerable<Note> notes,string key,DateTimeOffset since)
     {
         if(key=="trash")return notes.Where(n=>n.Deleted);
@@ -590,7 +590,7 @@ internal sealed partial class NotebookPage
     {
         var title=Text("把这一句，留给以后的自己",23,Ink,true);
         title.HorizontalTextAlignment=TextAlignment.Center;
-        var hint=Text(message!=""?message:"在 Codex 或 ChatGPT 里选中一段回复，按下快捷键，\n就可以写下当时的想法。",14,Faint);
+        var hint=Text(message!=""?message:"在 Codex、ChatGPT 或 Antigravity 里选中文字，\n按下快捷键，写下当时的想法。",14,Faint);
         hint.HorizontalTextAlignment=TextAlignment.Center;
         var keys=Row(8);keys.HorizontalOptions=LayoutOptions.Center;
         foreach(string key in ShortcutLabel(cfg.Hotkey).Split('+'))

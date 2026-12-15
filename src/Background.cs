@@ -78,11 +78,13 @@ internal static class Background
     {
         if(!n.KeepContext)return new([],"","","已关闭上下文，仅使用摘录和允许的个人想法。",false);
         int budget=Math.Clamp(n.Limit,1500,12000);
-        if(n.SourceKind=="chatgpt")
+        if(n.ManualContext)
         {
             string manual=Clip(Clean(n.Context,policy.Compact),budget);
             return new([],"",manual,manual==""?"直接摘录，没有追加上下文。":"使用手动追加的上下文。",false);
         }
+        // Antigravity uses the exact question and reply confirmed at capture, even on another PC.
+        if(n.IsAntigravity)hit=null;
         var earlier=hit?.Previous.Take(policy.Rounds).Reverse().ToArray()??[];
         int per=earlier.Length==0?0:budget*2/5/earlier.Length;
         var history=earlier.Select(t=>Pair(t.Question,t.Answer,per,policy.Compact)).Where(p=>p.Question!=""&&p.Answer!="").ToArray();
@@ -121,7 +123,7 @@ internal static class Background
     }
     public static async Task<Evidence> Resolve(Note n,BackgroundPolicy policy,RemoteProfile? remote,SourceHit? cached,Action<SourceHit>? remember=null)
     {
-        if(!n.KeepContext||n.SourceKind=="chatgpt")return Build(n,policy,null);
+        if(!n.KeepContext||n.SourceKind!="codex")return Build(n,policy,null);
         if(cached!=null&&cached.Item==n.ItemId&&cached.Turn==n.TurnId&&cached.Occurrence==n.Occurrence&&cached.Requested>=policy.Rounds)
             return Build(n,policy,cached);
         if(n.TurnId==""||n.ItemId==""||n.ThreadId=="")return Build(n,policy,null,true);
@@ -145,13 +147,13 @@ internal static class Background
         var material=new Dictionary<string,object>{["摘录原句"]=n.Quote};
         if(evidence.History.Length>0)
             material["此前问答（由早到晚）"]=evidence.History.Select(t=>new{用户=t.Question,助手=t.Answer}).ToArray();
-        if(n.SourceKind=="chatgpt"&&evidence.Reply!="")material["用户手动追加的上下文（角色未核实）"]=evidence.Reply;
+        if(n.ManualContext&&evidence.Reply!="")material["用户手动追加的上下文（角色未核实）"]=evidence.Reply;
         else if(evidence.Question!=""||evidence.Reply!="")
             material["摘录所在轮"]=new{用户=evidence.Question,助手=evidence.Reply};
         if(policy.UseThought&&!string.IsNullOrWhiteSpace(n.Thought))material["事后个人想法（仅供选择重点）"]=n.Thought;
         string request=onlyBackground?"只生成 background 一个字段。":
             "生成标题 title（22字以内）、讨论背景 background、核心启发 insight（80字以内）和3至5个简短标签 tags。";
-        return "你是私人摘录编辑。用中文，"+request+(n.SourceKind=="chatgpt"?
+        return "你是私人摘录编辑。用中文，"+request+(n.ManualContext?
             "仅根据原句与手动追加材料概括。未提供上下文时，不推断此前对话、研究经过或说话者身份。":"")+"只输出符合 schema 的 JSON。\n背景写作偏好：\n"+
             policy.Instruction+"\n事实边界：仅用给出的问答和原句还原讨论。较早的猜测若被后文修正，以修正后的表述为准。"+
             "事后个人想法只能帮助选择关注点，不能充当对话证据、写进背景或被归为当时共识。"+

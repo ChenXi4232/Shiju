@@ -10,21 +10,30 @@ internal static class WindowsSelection
     static readonly int[] ModifierKeys=[0x10,0x11,0x12,0x5B,0x5C];
     static bool Held()=>ModifierKeys.Any(k=>GetAsyncKeyState(k)<0);
 
+    internal static bool IsAntigravityProcess(string processName)=>
+        processName.Equals("Antigravity",StringComparison.OrdinalIgnoreCase)||
+        processName.Equals("Antigravity IDE",StringComparison.OrdinalIgnoreCase);
+
     internal static async Task<DesktopSelection> ReadAsync(nint owner)
     {
         string quote="",link="";
-        bool isCodex=false;
+        bool isCodex=false,isAntigravity=false;
         var source=GetForegroundWindow();
         if(source==0||source==owner)return new("");
         GetWindowThreadProcessId(source,out int pid);
         try
         {
             using var process=Process.GetProcessById(pid);
-            isCodex=process.ProcessName.Equals("Codex",StringComparison.OrdinalIgnoreCase);
-            if(!isCodex&&!process.ProcessName.Equals("ChatGPT",StringComparison.OrdinalIgnoreCase))return new("");
-            var read=Task.Run(()=>Inspect(pid));
-            if(await Task.WhenAny(read,Task.Delay(460))!=read)return new("",IsCodex:isCodex);
+            string name=process.ProcessName;
+            isCodex=name.Equals("Codex",StringComparison.OrdinalIgnoreCase);
+            isAntigravity=IsAntigravityProcess(name);
+            if(!isCodex&&!isAntigravity&&!name.Equals("ChatGPT",StringComparison.OrdinalIgnoreCase))return new("");
+            var read=Task.Run(()=>Inspect(pid,isAntigravity));
+            if(await Task.WhenAny(read,Task.Delay(isAntigravity?900:460))!=read)
+                return new("",IsCodex:isCodex,IsAntigravity:isAntigravity);
             var result=await read;
+            // Antigravity's editor can copy the entire line with no selection.
+            if(isAntigravity)return new(GetForegroundWindow()==source?result.Text:"",IsAntigravity:true);
             quote=result.Text;
             if(!result.CanCopy||GetForegroundWindow()!=source)return new(quote,IsCodex:isCodex);
             for(int i=0;i<45&&Held();i++)await Task.Delay(14);
@@ -77,10 +86,10 @@ internal static class WindowsSelection
             await backup.RestoreAsync();
         }
         catch(Exception) { /* No stale clipboard text as a substitute for the selected quote. */ }
-        return new(quote,link,isCodex);
+        return new(quote,link,isCodex,isAntigravity);
     }
 
-    static (string Text,bool CanCopy) Inspect(int pid)
+    static (string Text,bool CanCopy) Inspect(int pid,bool isAntigravity)
     {
         try
         {
@@ -90,6 +99,8 @@ internal static class WindowsSelection
             bool document=false,allowKeys=true;
             foreach(bool atCursor in new[]{false,true})
             {
+                string selected="";
+                bool inspectSelection=true;
                 var current=atCursor&&GetCursorPos(out var pt)?automation.AtPoint(pt):automation.Focused();
                 if(!atCursor&&current==null)allowKeys=false;
                 for(int depth=0;current!=null&&depth<12;depth++,current=walker.Parent(current))
@@ -105,8 +116,14 @@ internal static class WindowsSelection
                         return ("",false);
                     // Chromium can leave keyboard focus in its composer while a reply is selected.
                     // Only inspect the document under the pointer in that case, without key events.
-                    if(kind==50004){allowKeys=false;break;}
+                    if(kind==50004)
+                    {
+                        allowKeys=false;
+                        if(!isAntigravity)break;
+                        inspectSelection=false;
+                    }
                     if(!atCursor&&kind==50030)document=true;
+                    if(!inspectSelection||selected.Length>0)continue;
                     if(current.Property(30040) is not true)continue;
                     if(current.Pattern(10014) is not ITextPattern pattern)continue;
                     var ranges=pattern.GetSelection();
@@ -120,8 +137,12 @@ internal static class WindowsSelection
                         if(text.Length>MaxChars)return ("",false);
                     }
                     var quote=text.ToString();
-                    if(!string.IsNullOrWhiteSpace(quote))return (quote,allowKeys);
+                    if(string.IsNullOrWhiteSpace(quote))continue;
+                    if(!isAntigravity)return (quote,allowKeys);
+                    // The xterm marker may belong to an ancestor of the selection provider.
+                    selected=quote;
                 }
+                if(selected.Length>0)return (selected,false);
             }
             return ("",document&&allowKeys);
         }

@@ -101,9 +101,10 @@ internal sealed partial class NotebookPage
         const string raw="""{"title":"测试整理","insight":"启发","tags":["测试","本机","样例"],"background":"样本背景"}""";
         mock.Reply="data: "+JsonSerializer.Serialize(new{type="response.completed",response=new{status="completed",usage=new{total_tokens=21},
             output=new[]{new{type="message",content=new[]{new{type="output_text",text=raw}}}}}})+"\n\n";
-        async Task<Note> Capture(string phrase)
+        async Task<Note> Capture(string phrase,bool antigravity=false)
         {
-            await FillCapture(new(phrase));idea.Text="PRIVATE_NEVER_SEND";
+            await FillCapture(new(phrase,IsAntigravity:antigravity));idea.Text="PRIVATE_NEVER_SEND";
+            if(antigravity){style.SelectedIndex=1;supplement.Text="MANUAL_CONTEXT_ONLY";}
             await Guard(CommitCapture);
             for(int i=0;i<80&&IsOrganizing;i++)await Task.Delay(50);
             return current!.Notes.Single(n=>n.Quote==phrase);
@@ -111,10 +112,103 @@ internal sealed partial class NotebookPage
         var complete=await Capture("一次正常的摘录");
         if(complete.Background!="样本背景"||complete.LastService!=Ai.Chat||complete.LastTokens!=21||mock.Sent.Contains("PRIVATE_NEVER_SEND"))
             throw new Exception("automatic result "+complete.State+" "+complete.Error+" calls="+mock.Calls+" status="+status.Text);
+        var other=await Capture("Antigravity 模拟摘录",true);
+        if(!other.IsAntigravity||other.LastService!=Ai.Chat||other.Background!="样本背景"||
+            !mock.Sent.Contains("MANUAL_CONTEXT_ONLY")||mock.Sent.Contains("PRIVATE_NEVER_SEND"))
+            throw new Exception("Antigravity auto-arrange");
         mock.Status=System.Net.HttpStatusCode.Unauthorized;
         var failed=await Capture("授权失效仍保留原句");
-        if(failed.State!="待整理"||failed.Thought!="PRIVATE_NEVER_SEND"||mock.Calls!=3||cfg.Service!=Ai.Chat)
+        if(failed.State!="待整理"||failed.Thought!="PRIVATE_NEVER_SEND"||mock.Calls!=4||cfg.Service!=Ai.Chat)
             throw new Exception("unauthorized fallback "+failed.State+" calls="+mock.Calls);
+    }
+    async Task CheckAntigravity(string dir)
+    {
+#if WINDOWS
+        if(!WindowsSelection.IsAntigravityProcess("Antigravity")||!WindowsSelection.IsAntigravityProcess("ANTIGRAVITY IDE")||
+            WindowsSelection.IsAntigravityProcess("Antigravity Helper")||WindowsSelection.IsAntigravityProcess("Codex"))
+            throw new Exception("Antigravity foreground detection");
+#elif MACCATALYST
+        if(DesktopIntegration.DecodeCapture("2","cQ==") is not { IsAntigravity:true, Quote:"q", IsCodex:false }||
+            DesktopIntegration.DecodeCapture("2","") is not { IsAntigravity:true, Quote:"" }||
+            !DesktopIntegration.DecodeCapture("1","cQ==").IsCodex)throw new Exception("Mac selection routing");
+#endif
+        const string id="ad0e6b7e-48b2-4fb5-bc6a-2c542cf59f29",quote="先看每个人的变化。";
+        var root=Path.Combine(dir,"sample-logs");
+        var logs=Directory.CreateDirectory(Path.Combine(root,"antigravity","brain",id,".system_generated","logs"));
+        const string rows="""
+        {"step_index":0,"type":"USER_INPUT","source":"USER_EXPLICIT","status":"DONE","content":"EXCLUDE_OLD_TURN"}
+        {"step_index":1,"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","content":"EXCLUDE_OLD_ANSWER"}
+        {"step_index":2,"type":"USER_INPUT","source":"USER_EXPLICIT","status":"DONE","content":"<USER_REQUEST>平均分没变，能说训练对每个人都没用吗？</USER_REQUEST><ADDITIONAL_METADATA>EXCLUDE_META"}
+        {"step_index":3,"type":"GENERIC","source":"MODEL","status":"DONE","content":"EXCLUDE_TOOL"}
+        {"step_index":4,"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","thinking":"EXCLUDE_HIDDEN","content":"先看**每个人**的变化。平均分会把相反的变化藏起来。先看每个人的变化。","created_at":"2026-11-11T12:34:56Z","tool_calls":[{"name":"EXCLUDE_ARGS"}]}
+        {"step_index":5,"type":"USER_INPUT","source":"SYSTEM_SDK","status":"DONE","content":"EXCLUDE_SDK"}
+        {"step_index":6,"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","content":"先看每个人的变化。EXCLUDE_SYNTHETIC"}
+        {"step_index":7,"type":"USER_INPUT","source":"USER_EXPLICIT","status":"DONE","content":"EXCLUDE_FUTURE"}
+        {"step_index":8,"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","content":"先看每个人的变化。","truncated_fields":["content"]}
+        {"step_index":9,"type":"PLANNER_RESPONSE","source":"MODEL","status":"RUNNING","content":"先看每个人的变化。"}
+        {"partial":
+        """;
+        File.WriteAllText(Path.Combine(logs.FullName,"transcript.jsonl"),rows);
+        List<AntigravityMatch> Match(string q,string thread="")=>AntigravityTranscript.Find(root,thread,q,stop.Token);
+        var hits=Match(quote);
+        if(hits.Count!=2||hits[0].Step!=2||hits[0].Time==null||hits[0].Start>=hits[1].Start||
+            hits[0].Question!="平均分没变，能说训练对每个人都没用吗？"||Match("EXCLUDE_TOOL").Count!=0||
+            Match(quote,Guid.NewGuid().ToString()).Count!=0)throw new Exception("transcript filtering");
+        try{Match(quote,"../x");throw new Exception("unsafe conversation ID");}catch(IOException){}
+        if(cfg.Unified==null)throw new Exception("missing designated library");
+        await FillCapture(new("","codex://threads/"+id,IsAntigravity:true));
+        if(!IsAgDraft||link.Text!=""||!agPanel.IsVisible||keepRow.IsVisible||sshSource.IsVisible||
+           !chatContext.IsVisible||linkField.IsVisible)throw new Exception("Antigravity paste fallback");
+        excerpt.Text="小样本中也要保留波动信息。";
+        agId.Text=id;project.Text="训练观察";
+        await CommitCapture();
+        var direct=current!.Notes.Single(n=>n.IsAntigravity);
+        if(direct.KeepContext||direct.Link!=""||direct.Origin!=""||MissingSource(direct)||
+            ChatLinks.ThreadKey(direct)==ChatLinks.ThreadKey(new Note{ThreadId=id})||!cfg.Unified.Matches(current))
+            throw new Exception("Antigravity direct capture");
+        await FillCapture(new("改看分布。",IsAntigravity:true));
+        const string supplementText="我手动补充的背景";
+        agId.Text=id;style.SelectedIndex=1;supplement.Text=supplementText;
+        await CommitCapture();
+        var manual=current!.Notes.Single(n=>n.Quote=="改看分布。");
+        var policy=BackgroundPolicy.From(cfg);
+        var evidence=await Shiju.Background.Resolve(manual,policy,null,null);
+        if(manual.ProjectId!=direct.ProjectId||!manual.ManualContext||manual.Context!=supplementText||
+            evidence.Reply!=supplementText||!Shiju.Background.Prompt(manual,evidence,policy,true).Contains("角色未核实"))
+            throw new Exception("Antigravity manual context");
+        await FillCapture(new(quote,IsAntigravity:true));
+        await CheckPage("antigravity-capture",surface.Content);
+        SelectAntigravity(hits[1]);
+        excerpt.Text="改过的原句";
+        if(agMatch!=null)throw new Exception("stale match");
+        excerpt.Text=quote;
+        var review=ReviewAntigravity(hits);
+        for(int i=0;i<60&&Navigation.ModalStack.Count==0;i++)await Task.Delay(25);
+        var sheet=(ContentPage)Navigation.ModalStack.Last();
+        await CheckPage("antigravity-turn",sheet.Content);
+        Click(Part<Button>(sheet,"UseAntigravityTurn"));
+        var accepted=await review;
+        if(accepted!=hits[0])throw new Exception("review selection");
+        SelectAntigravity(accepted);
+        await CommitCapture();
+        const string second="平均分会把相反的变化藏起来。";
+        await FillCapture(new(second,IsAntigravity:true));
+        SelectAntigravity(Match(second,id).Single());
+        await CommitCapture();
+        using var opened=await cfg.Unified.Open();
+        var pair=opened.Notes.Where(n=>n.IsAntigravity&&n.FullTurn).ToArray();
+        if(pair.Length!=2||!TurnContexts.SameTurn(pair[0],pair[1])||pair[0].ContextRef==""||
+            pair[0].ContextRef!=pair[1].ContextRef||pair[0].ContextPart!=pair[1].ContextPart||
+            pair.Any(n=>n.ContextUnavailable||n.ProjectId!=direct.ProjectId||n.Link!="")||
+            !pair.Any(n=>n.Quote==quote)||BuildTurnHighlights(pair[0].Context,pair[0],pair).Count!=2)
+            throw new Exception("Antigravity shared turn round trip");
+        var bound=pair[0];
+        var read=await Shiju.Background.Resolve(bound,policy,null,null);
+        var prompt=Shiju.Background.Prompt(bound,read,policy,true);
+        if(read.History.Length!=0||!prompt.Contains(bound.Question)||!prompt.Contains(second)||prompt.Contains("EXCLUDE_")||
+            prompt.Contains(id)||prompt.Contains("step_index")||prompt.Contains("thinking"))throw new Exception("Antigravity payload");
+        var other=bound.Copy();other.SourceKind="codex";
+        if(TurnContexts.Id(bound)==TurnContexts.Id(other)||TurnContexts.SameTurn(bound,other))throw new Exception("turn namespace");
     }
     async Task CheckBrowser(string dir)
     {
@@ -442,6 +536,8 @@ internal sealed partial class NotebookPage
             if(origin.SelectedIndex!=2||OriginAlias()!="")throw new Exception("remote origin must be confirmed");
             ResetDraft();
             if(current!.Notes.Count!=3||!cfg.Unified.Matches(current))throw new Exception("routing");
+            await CheckAntigravity(dir);
+            check+=", Antigravity direct + manual + transcript + storage + AI projection";
             await CheckOrganization();
             await CheckBrowser(dir);
             check+=", filters, projects, tags, search, trash, trial prompt, guide navigation, background preview, cancel + edit";
