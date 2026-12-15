@@ -1,4 +1,6 @@
-# Shiju 1.7.0 development
+# Shiju 1.7.0
+
+**[Download the latest release](https://github.com/ChenXi4232/Shiju/releases/latest)** · [Windows x64 installer](https://github.com/ChenXi4232/Shiju/releases/latest/download/ShijuSetup.exe) · [All releases](https://github.com/ChenXi4232/Shiju/releases)
 
 A .NET 10 MAUI desktop notebook for excerpts from ChatGPT, Codex and Antigravity. Windows and Mac Catalyst share a single application, with native selection, shortcut and status-menu integrations.
 

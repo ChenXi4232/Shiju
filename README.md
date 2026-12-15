@@ -1,4 +1,6 @@
-# 拾句 · Shiju 1.7.0 开发版
+# 拾句 · Shiju 1.7.0
+
+**[下载最新版本](https://github.com/ChenXi4232/Shiju/releases/latest)** · [Windows x64 安装版](https://github.com/ChenXi4232/Shiju/releases/latest/download/ShijuSetup.exe) · [所有版本](https://github.com/ChenXi4232/Shiju/releases)
 
 从 Codex、ChatGPT 或 Antigravity 桌面应用摘录原句，补上想法和对话背景。笔记用明文 Markdown 保存到本机或 SSH 服务器。整理服务可用 ChatGPT OAuth、Codex CLI，也可关闭。
 
